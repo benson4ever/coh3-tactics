@@ -32,12 +32,12 @@ const places=new Map(); // Which map each person has open. Kept in memory only.
 function whisper(me,o){const t='event: live\ndata: '+JSON.stringify({...o,by:me.id})+'\n\n';let n=0;for(const[r,e]of ears){const s=sessions[e.k];if(s&&s.exp>Date.now()&&s.u!==me.id){r.write(t);n++}}return n}
 const beats=new Map();setInterval(()=>beats.clear(),1000).unref();
 function live(b,me){const n=(beats.get(me.id)||0)+1;beats.set(me.id,n);if(n>60)throw bad(429,'Too fast');if(b.off)return whisper(me,{off:true});
-  if(b.where){if(!/^[a-z0-9_]{1,60}$/.test(b.where.map))throw bad(400,'Bad map');const w={map:b.where.map,...(Object.hasOwn(plans,b.where.plan)?{plan:b.where.plan}:{})};places.set(me.id,w);return whisper(me,{where:w})}
+  if(b.where){if(!/^[a-z0-9_]{1,60}$/.test(b.where.map))throw bad(400,'Bad map');const w={map:b.where.map,...(Object.hasOwn(plans,b.where.plan)?{plan:b.where.plan,...(STEP.test(b.where.step)?{step:b.where.step}:{})}:{})};places.set(me.id,w);return whisper(me,{where:w})}
   if(!Object.hasOwn(plans,b.plan))throw bad(410,'This plan was deleted');return whisper(me,{plan:b.plan,x:num(b.x,-3000,4000),y:num(b.y,-3000,4000),...(b.ping===true?{ping:true}:{})})}
 // The newest 40 older versions of one plan.
 async function versions(id){const out=[];if(!fs.existsSync(LOG))return out;
   for await(const l of createInterface({input:fs.createReadStream(LOG),crlfDelay:Infinity})){if(!l.includes('"id":"'+id+'"'))continue;let v;try{v=JSON.parse(l)}catch{continue}
-    if(v.plan?.id!==id)continue;out.push({at:v.plan.updated||Date.parse(v.at),by:v.plan.savedBy||null,shapes:v.plan.shapes});if(out.length>40)out.shift()}
+    if(v.plan?.id!==id)continue;out.push({at:v.plan.updated||Date.parse(v.at),by:v.plan.savedBy||null,shapes:v.plan.shapes,steps:v.plan.steps||[]});if(out.length>40)out.shift()}
   return out.reverse()}
 // With live drawing there are many small saves, so history keeps a version every 5 minutes, and whenever several drawings are removed at once.
 const kept=new Map();function remember(old,s,who,keep){const k=kept.get(old.id),ids=new Set(s.map(x=>x.id)),gone=old.shapes.filter(x=>!ids.has(x.id)).length;
@@ -46,12 +46,24 @@ const bad=(code,error)=>Object.assign(Error(error),{code});
 const num=(v,a,b)=>{if(typeof v!=='number'||!Number.isFinite(v))throw bad(400,'Bad number');return Math.round(Math.min(b,Math.max(a,v))*10)/10};
 const col=v=>{if(!/^#[0-9a-f]{6}$/i.test(v))throw bad(400,'Bad colour');return v};
 const name=v=>{v=String(v??'').trim().slice(0,40);if(!v)throw bad(400,'Name is missing');return v};
+const STEP={test:v=>typeof v==='string'&&/^[a-z0-9]{6,40}$/.test(v)},label=v=>typeof v==='string'?v.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,40):'';
+function steps(a){const seen=new Set();if(!Array.isArray(a)||a.length>12)throw bad(400,'Bad steps');return a.map(s=>{if(!STEP.test(s?.id)||seen.has(s.id))throw bad(400,'Bad steps');seen.add(s.id);return{id:s.id,name:label(s.name)}})}
+// A drawing whose step is gone shows in every step.
+const settle=(a,st)=>{const ids=new Set((st||[]).map(s=>s.id));return a.map(s=>{if(!s.st||ids.has(s.st))return s;const{st,...rest}=s;return rest})};
+// One change at a time, so two people changing the steps at once do not undo each other.
+function restep(old,op,me){const a=(old.steps||[]).map(s=>({...s})),find=id=>{const i=a.findIndex(s=>s.id===id);if(i<0)throw bad(410,'This step was deleted');return i};
+  if(op?.add){if(a.length>=12)throw bad(400,'A plan can have 12 steps');const i=a.findIndex(s=>s.id===op.add.after);a.splice(i<0?a.length:i+1,0,{id:op.add.id,name:label(op.add.name)});return{steps:steps(a)}}
+  if(op?.name){a[find(op.name.id)].name=label(op.name.name);return{steps:a}}
+  if(op?.del){a.splice(find(op.del),1);if(old.shapes.some(s=>s.st===op.del&&s.by&&s.by!==me))throw bad(403,'Others have drawn in this step, so it cannot be deleted');
+    return{steps:a,shapes:old.shapes.filter(s=>s.st!==op.del),rev:old.rev+1,savedBy:me,updated:Date.now()}}
+  throw bad(400,'Bad request')}
 const words=v=>{v=typeof v==='string'?v.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,60):'';if(!v)throw bad(400,'Text is missing');return v};
-const unit=v=>{if(typeof v!=='string'||!/^[a-z]{2,10}$/.test(v))throw bad(400,'Bad symbol');return v};
-function shapes(a,me){const seen=new Set();if(!Array.isArray(a)||a.length>500)throw bad(400,'Bad drawing');return a.map(s=>{const id=/^[a-z0-9]{6,40}$/.test(s?.id)&&!seen.has(s.id)?s.id:sid();seen.add(id);
-  const mark=s?.type==='text'||s?.type==='unit';if(!mark&&!['circle','line','arrow','free'].includes(s?.type)||!['solid','dash','two'].includes(s.style)||!Array.isArray(s.pts)||s.pts.length>4000||s.pts.length<(mark||s.type==='circle'?1:2)||mark&&s.pts.length>1)throw bad(400,'Bad shape');
-  const more=s.type==='text'?{txt:words(s.txt)}:s.type==='unit'?{u:unit(s.u)}:{};
-  return{type:s.type,c:col(s.c),c2:col(s.c2??s.c),w:num(s.w,1,30),style:s.style,r:num(s.r??0,0,3000),pts:s.pts.map(p=>[num(p?.[0],-3000,4000),num(p?.[1],-3000,4000)]),...more,id,by:me}})}
+function shapes(a,me){const seen=new Set();if(!Array.isArray(a)||a.length>500)throw bad(400,'Bad drawing');
+  a=a.filter(s=>s?.type!=='unit'); // Symbols existed only in 1.1.0. Pages opened back then may still send them.
+  return a.map(s=>{const id=/^[a-z0-9]{6,40}$/.test(s?.id)&&!seen.has(s.id)?s.id:sid();seen.add(id);
+  const mark=s?.type==='text';if(!mark&&!['circle','line','arrow','free'].includes(s?.type)||!['solid','dash','two'].includes(s.style)||!Array.isArray(s.pts)||s.pts.length>4000||s.pts.length<(mark||s.type==='circle'?1:2)||mark&&s.pts.length>1)throw bad(400,'Bad shape');
+  const more=s.type==='text'?{txt:words(s.txt)}:{};
+  return{type:s.type,c:col(s.c),c2:col(s.c2??s.c),w:num(s.w,1,30),style:s.style,r:num(s.r??0,0,3000),pts:s.pts.map(p=>[num(p?.[0],-3000,4000),num(p?.[1],-3000,4000)]),...more,...(STEP.test(s.st)?{st:s.st}:{}),id,by:me}})}
 // Only the owner can change or remove a drawing. Whatever was sent, everyone else's stay as they were.
 function guard(old,sent,me){const lock=new Map(old.shapes.filter(s=>s.by&&s.by!==me).map(s=>[s.id,s])),got=new Set(sent.map(s=>s.id));
   return[...[...lock.values()].filter(s=>!got.has(s.id)),...sent.map(s=>lock.get(s.id)||s)]}
@@ -85,11 +97,11 @@ http.createServer(async(q,r)=>{const send=(c,o,ck)=>{r.writeHead(c,{...(ck?{'set
     const h=/^\/api\/plans\/([a-z0-9-]{1,60})\/history$/.exec(u);if(h&&q.method==='GET'){auth(q);if(!Object.hasOwn(plans,h[1]))throw bad(410,'This plan was deleted');return send(200,{versions:await versions(h[1])})}
     const m=/^\/api\/plans\/([a-z0-9-]{1,60})$/.exec(u);if(!m)throw bad(404,'Not found');const me=auth(q);
     const id=m[1],b=q.method==='DELETE'?null:await body(q),old=Object.hasOwn(plans,id)?plans[id]:null;
-    if(q.method==='PUT'){if(!/^[a-z0-9_]{1,60}$/.test(b.map))throw bad(400,'Bad map');let s=shapes(b.shapes,me.id);if(old)s=guard(old,s,me.id);
+    if(q.method==='PUT'){if(!/^[a-z0-9_]{1,60}$/.test(b.map))throw bad(400,'Bad map');let s=shapes(b.shapes,me.id);const st=old?old.steps||[]:steps(b.steps??[]);if(old)s=guard(old,s,me.id);s=settle(s,st);
       if(old){if(b.rev!==old.rev)return send(409,{error:'Someone else saved this plan first',plan:old});remember(old,s,me.id,b.keep===true);plans[id]={...old,shapes:s,savedBy:me.id,rev:old.rev+1,updated:Date.now()}}
-      else{if(b.rev)throw bad(410,'This plan was deleted');if(Object.keys(plans).length>=3000)throw bad(507,'Too many plans');plans[id]={id,map:b.map,name:name(b.name),star:false,std:false,savedBy:me.id,shapes:s,rev:1,updated:Date.now()}}}
+      else{if(b.rev)throw bad(410,'This plan was deleted');if(Object.keys(plans).length>=3000)throw bad(507,'Too many plans');plans[id]={id,map:b.map,name:name(b.name),star:false,std:false,savedBy:me.id,steps:st,shapes:s,rev:1,updated:Date.now()}}}
     else if(!old)throw bad(410,'This plan was deleted');
-    else if(q.method==='PATCH'){const c={};if('star'in b)c.star=b.star===true;if('name'in b)c.name=name(b.name);plans[id]={...old,...c}}
+    else if(q.method==='PATCH'){const c={};if('star'in b)c.star=b.star===true;if('name'in b)c.name=name(b.name);if('step'in b){Object.assign(c,restep(old,b.step,me.id));if(c.shapes)remember(old,c.shapes,me.id,true)}plans[id]={...old,...c}}
     else if(q.method==='DELETE'){if(old.std)throw bad(403,'Standard plans cannot be deleted');if(old.shapes.some(s=>s.by&&s.by!==me.id))throw bad(403,'Others have drawn on this plan, so it cannot be deleted');log('deleted',old,me.id);delete plans[id]}
     else throw bad(405,'Not allowed');
     write();send(200,{plan:plans[id]||null});tell(plans[id]?{plan:plans[id]}:{gone:id})}

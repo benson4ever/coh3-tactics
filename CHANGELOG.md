@@ -6,6 +6,15 @@ Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 - MINOR (1.1.0): a new feature, everything existing still works
 - MAJOR (2.0.0): a big change, such as the public version
 
+## [1.2.0] - 2026-12-29
+
+- Step-by-step plans: split a plan into up to 12 named steps and go through them with the arrow keys
+- Drawings belong to one step, or show in every step. Marked drawings can be moved between steps
+- Earlier steps show faded, which can be turned off
+- Steps are kept in links, files, pictures, flipped copies and older versions
+- You can see which step the others are looking at
+- Removed the unit symbols from 1.1.0
+
 ## [1.1.0] - 2026-12-29
 
 - Text labels: click the map and type. Double-click a text to change it

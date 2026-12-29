@@ -28,7 +28,7 @@ HTTPS is required, because the login cookie is only sent over a secure connectio
 
 ## Testing
 
-- `node tests/plans.test.mjs` checks the server
+- `node tests/plans.test.mjs` and `node tests/steps.test.mjs` check the server
 - `node tests/dev.mjs` runs the whole site at http://localhost:8438 with made-up people
 
 ## Making a new version
