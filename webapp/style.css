@@ -117,3 +117,9 @@ dialog .err{color:#ff8a80;margin:10px 0 0;min-height:1.4em}
 .at:disabled{opacity:1;color:var(--dim)}
 #stage #people{max-width:230px}
 @media(max-width:760px){header{flex-wrap:wrap;padding:8px}header .btn{padding:5px 8px}#toolset{flex-wrap:wrap;flex-shrink:1}#msg:empty{display:none}}
+#units{flex-wrap:wrap}
+#units[hidden]{display:none}
+#units button{padding:3px 5px;flex:none}
+#units canvas{width:30px;height:30px;display:block}
+.seg[hidden]{display:none}
+@media(max-width:760px){.group{flex-wrap:wrap}#units{flex-shrink:1}}

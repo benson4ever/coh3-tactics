@@ -46,9 +46,12 @@ const bad=(code,error)=>Object.assign(Error(error),{code});
 const num=(v,a,b)=>{if(typeof v!=='number'||!Number.isFinite(v))throw bad(400,'Bad number');return Math.round(Math.min(b,Math.max(a,v))*10)/10};
 const col=v=>{if(!/^#[0-9a-f]{6}$/i.test(v))throw bad(400,'Bad colour');return v};
 const name=v=>{v=String(v??'').trim().slice(0,40);if(!v)throw bad(400,'Name is missing');return v};
+const words=v=>{v=typeof v==='string'?v.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,60):'';if(!v)throw bad(400,'Text is missing');return v};
+const unit=v=>{if(typeof v!=='string'||!/^[a-z]{2,10}$/.test(v))throw bad(400,'Bad symbol');return v};
 function shapes(a,me){const seen=new Set();if(!Array.isArray(a)||a.length>500)throw bad(400,'Bad drawing');return a.map(s=>{const id=/^[a-z0-9]{6,40}$/.test(s?.id)&&!seen.has(s.id)?s.id:sid();seen.add(id);
-  if(!['circle','line','arrow','free'].includes(s?.type)||!['solid','dash','two'].includes(s.style)||!Array.isArray(s.pts)||s.pts.length>4000||s.pts.length<(s.type==='circle'?1:2))throw bad(400,'Bad shape');
-  return{type:s.type,c:col(s.c),c2:col(s.c2??s.c),w:num(s.w,1,30),style:s.style,r:num(s.r??0,0,3000),pts:s.pts.map(p=>[num(p?.[0],-3000,4000),num(p?.[1],-3000,4000)]),id,by:me}})}
+  const mark=s?.type==='text'||s?.type==='unit';if(!mark&&!['circle','line','arrow','free'].includes(s?.type)||!['solid','dash','two'].includes(s.style)||!Array.isArray(s.pts)||s.pts.length>4000||s.pts.length<(mark||s.type==='circle'?1:2)||mark&&s.pts.length>1)throw bad(400,'Bad shape');
+  const more=s.type==='text'?{txt:words(s.txt)}:s.type==='unit'?{u:unit(s.u)}:{};
+  return{type:s.type,c:col(s.c),c2:col(s.c2??s.c),w:num(s.w,1,30),style:s.style,r:num(s.r??0,0,3000),pts:s.pts.map(p=>[num(p?.[0],-3000,4000),num(p?.[1],-3000,4000)]),...more,id,by:me}})}
 // Only the owner can change or remove a drawing. Whatever was sent, everyone else's stay as they were.
 function guard(old,sent,me){const lock=new Map(old.shapes.filter(s=>s.by&&s.by!==me).map(s=>[s.id,s])),got=new Set(sent.map(s=>s.id));
   return[...[...lock.values()].filter(s=>!got.has(s.id)),...sent.map(s=>lock.get(s.id)||s)]}

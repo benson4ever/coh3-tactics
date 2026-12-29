@@ -1,0 +1,21 @@
+// Logins, ownership, live messages, and what kinds of drawing are accepted. Run: node tests/plans.test.mjs
+import {boot,client,ear,wait,report,circle,START} from './kit.mjs';
+const s=await boot(8451),f=client(s.U),ok=report(),inn=async(e,n)=>(await f('POST','password',{email:e,password:START,next:n})).ck;
+let r=await f('GET','plans');ok('nothing without a login',r.s===401);
+r=await f('POST','login',{email:'a@example.test',password:START});ok('first login only asks for a new password',r.j.change&&!r.ck);
+const K=await inn('a@example.test','longpass-1'),B=await inn('b@example.test','longpass-2');ok('both signed in',K&&B);
+ok('starting password dead afterwards',(await f('POST','login',{email:'a@example.test',password:START})).s===401);
+const get=async()=>(await f('GET','plans',null,K)).j.plans.find(p=>p.id==='t1'),put=(shapes,rev,ck,x={})=>f('PUT','plans/t1',{map:'steppe_8p',name:'T',shapes,rev,...x},ck);
+await put([circle('brixone1',100),circle('brixtwo2',200)],0,B);await put([circle('karlone1',300)],1,K);let p=await get();
+ok("cannot delete another's drawings",p.shapes.length===3);
+await put([circle('brixone1',999,{by:'karl'}),circle('karlone1',310),circle('fakebrix',5,{by:'brix'})],2,K);p=await get();
+ok("cannot move or take over another's drawing",p.shapes.find(s=>s.id==='brixone1').pts[0][0]===100&&p.shapes.find(s=>s.id==='brixone1').by==='brix');
+ok('drawing in another name becomes yours',p.shapes.find(s=>s.id==='fakebrix').by==='karl');ok('plan others drew on stays',(await f('DELETE','plans/t1',null,K)).s===403);
+const text=(o={})=>circle('text0001',50,{type:'text',txt:'  Hold\n here ',r:0,...o}),unit=(o={})=>circle('unit0001',60,{type:'unit',u:'tank',r:0,...o});
+r=await f('PUT','plans/t2',{map:'steppe_8p',name:'M',shapes:[text(),unit()],rev:0},K);ok('text and symbols are kept, text tidied',r.s===200&&r.j.plan.shapes[0].txt==='Hold here'&&r.j.plan.shapes[1].u==='tank',r);
+for(const[n,x]of Object.entries({'empty text':text({txt:' '}),'text that is not text':text({txt:{a:1}}),'missing symbol':unit({u:undefined}),'odd symbol':unit({u:'<img>'}),'two places':unit({pts:[[1,1],[2,2]]}),'unknown type':circle('x0000001',1,{type:'evil'})}))ok('refused: '+n,(await f('PUT','plans/t9',{map:'steppe_8p',name:'M',shapes:[x],rev:0},K)).s===400);
+r=await f('PUT','plans/t3',{map:'steppe_8p',name:'M',shapes:[text({txt:'x'.repeat(500)})],rev:0},K);ok('long text is cut',r.j.plan.shapes[0].txt.length===60);
+const eb=await ear(s.U,B),ek=await ear(s.U,K);r=await f('POST','live',{plan:'t1',x:1,y:2,ping:true,by:'brix'},K);await wait(80);ok('ping arrives with the real sender',/"ping":true,"by":"karl"/.test(eb.t)&&!ek.t.includes('ping'),eb.t);
+eb.stop();await wait(80);ok('leaving is told',/"off":true,.*"by":"brix"/.test(ek.t));ek.stop();
+const rs=await Promise.all(Array.from({length:30},()=>f('POST','login',{email:'a@example.test',password:'guess'},null,'9.9.9.9')));ok('password guessing is limited',rs.filter(x=>x.s===401).length<=12&&rs.some(x=>x.s===429));
+ok.end(s);

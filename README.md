@@ -26,6 +26,11 @@ folders, not inside `server/`. Two things are needed that are not in this reposi
 Compose expects an existing Docker network named `proxy`, with an HTTPS proxy in front.
 HTTPS is required, because the login cookie is only sent over a secure connection.
 
+## Testing
+
+- `node tests/plans.test.mjs` checks the server
+- `node tests/dev.mjs` runs the whole site at http://localhost:8438 with made-up people
+
 ## Making a new version
 
 1. Update `VERSION` and `CHANGELOG.md`

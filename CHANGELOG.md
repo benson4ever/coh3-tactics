@@ -6,6 +6,15 @@ Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 - MINOR (1.1.0): a new feature, everything existing still works
 - MAJOR (2.0.0): a big change, such as the public version
 
+## [1.1.0] - 2026-12-29
+
+- Text labels: click the map and type. Double-click a text to change it
+- Ten unit symbols, drawn for this app
+- Flip: a copy of the plan for the other starting side, turned or mirrored to fit each map
+- Save file and Open file: keep a plan on your own computer
+- The width slider also sets the size of text and symbols
+- Automatic tests and a local copy of the site, in `tests/`
+
 ## [1.0.0] - 2026-12-29
 
 First numbered version: the app as it runs today.
