@@ -26,9 +26,17 @@ folders, not inside `server/`. Two things are needed that are not in this reposi
 Compose expects an existing Docker network named `proxy`, with an HTTPS proxy in front.
 HTTPS is required, because the login cookie is only sent over a secure connection.
 
+## Who sees what
+
+- Team plans: only people in `users.json`, after signing in
+- A session: people who joined with its invite code. They see that session's plans and nothing of the team's
+- A view-only link: anyone who has it sees that one plan, without names
+
+Sessions are in `data/rooms.json` and view-only links in `data/views.json`.
+
 ## Testing
 
-- `node tests/plans.test.mjs` and `node tests/steps.test.mjs` check the server
+- `node tests/plans.test.mjs`, `node tests/steps.test.mjs` and `node tests/sessions.test.mjs` check the server
 - `node tests/dev.mjs` runs the whole site at http://localhost:8438 with made-up people
 
 ## Making a new version

@@ -6,6 +6,15 @@ Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 - MINOR (1.1.0): a new feature, everything existing still works
 - MAJOR (2.0.0): a big change, such as the public version
 
+## [1.3.0] - 2026-12-29
+
+- Sessions: draw, point and ping together with up to 6 people. Friends join with an invite link or code, without an account
+- A session is kept apart from the team plans. It is deleted 24 hours after the last person leaves
+- The host can remove people, lock drawing, change the code and end the session
+- View-only links: show one plan, including later changes, to people without a login. Can be turned off
+- A link clicked in Discord now finds you signed in
+- Removed Flip from 1.1.0
+
 ## [1.2.0] - 2026-12-29
 
 - Step-by-step plans: split a plan into up to 12 named steps and go through them with the arrow keys

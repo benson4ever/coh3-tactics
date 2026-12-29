@@ -128,3 +128,21 @@ dialog .err{color:#ff8a80;margin:10px 0 0;min-height:1.4em}
 #steps .chk{padding:0;align-items:center;white-space:nowrap}
 .move{display:flex;align-items:center;gap:6px;color:var(--dim)}
 select{font:inherit;color:var(--fg);background:var(--raise);border:1px solid var(--line);border-radius:4px;padding:5px 8px;max-width:180px}
+.room #user,.room #link{display:none}
+.room #session{background:#1c3d5a;border-color:var(--blue);color:#fff}
+[hidden].btn{display:none}
+.note{color:var(--dim);margin-right:8px}
+.view #picker,.view #menu,.view #tools,.view #plans,.view #history,.view #people,.view #user,.view #session,.view #link,.view #vlink,.view #fopen{display:none}
+.view h1{display:block;overflow:hidden;text-overflow:ellipsis}
+.view #steps{padding-bottom:8px}
+dialog.room{width:min(460px,94vw)}
+dialog h3{font-size:14px;color:#fff;margin:16px 0 4px}
+dialog .group{flex-wrap:wrap}
+dialog .group.left{justify-content:flex-start;margin-top:12px}
+dialog input[type=checkbox]{width:auto}
+.code{font-size:28px;font-weight:700;letter-spacing:3px;color:#fff;margin-top:10px;user-select:all}
+.person{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:5px 0}
+.person small{color:var(--dim);margin-right:auto}
+.joinrow{display:flex;align-items:end;gap:8px;margin-top:18px}
+.joinrow label{flex:1;color:var(--dim)}
+.joinrow input{margin-top:4px;color:var(--fg)}

@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.2.0';
+const VERSION='1.3.0';
 const $=id=>document.getElementById(id), MAPS=window.MAPS, MODES=['1v1','2v2','3v3','4v4'];
 // Player colours as in the game: our team, then the enemy team. The shades are matched by eye.
 const PALETTE=[['Us',[['#ffd91a','Yellow'],['#3fd02f','Green'],['#2f7bff','Blue'],['#1fe0d0','Turquoise']]],['Enemy',[['#f0261e','Red'],['#ff8a12','Orange'],['#ff6fc4','Pink'],['#a24bff','Purple']]],['',[['#ffffff','White']]]];
@@ -24,22 +24,25 @@ for(const k in KINDS){icons[k]=new Image();icons[k].onload=()=>draw();icons[k].s
 
 const el=(t,p={},...c)=>{const e=document.createElement(t);for(const k in p)k.includes('-')?e.setAttribute(k,p[k]):e[k]=p[k];e.append(...c);return e};
 let msgT; const say=(t,go)=>{$('msg').replaceChildren(t,...(go?[el('button',{className:'btn',textContent:'Go there',onclick:()=>{$('msg').textContent='';go()}})]:[]));clearTimeout(msgT);msgT=setTimeout(()=>$('msg').textContent='',go?10000:5000)};
-const save=()=>{stamp();keep();db.opt=opt;db.last=map&&map.id;try{localStorage.setItem(KEY,JSON.stringify(db))}catch{say('Could not save: browser storage is full or blocked')}};
+const save=()=>{if(viewing)return;stamp();keep();db.opt=opt;db.last=map&&map.id;try{localStorage.setItem(KEY,JSON.stringify(db))}catch{say('Could not save: browser storage is full or blocked')}};
 // Map space: the longer side is 1000 units.
 const dims=m=>{const u=1000/Math.max(m.w,m.h);return[m.w*u,m.h*u]};
 
 /* ---------- plans ----------
    A plan with an id is saved on the server and shared. Without one it is a draft: it survives a refresh, not closing the tab. */
-const DRAFTS='coh3-tactics-drafts';localStorage.removeItem('coh3-tactics-team');
+let DRAFTS='coh3-tactics-drafts';localStorage.removeItem('coh3-tactics-team');
 const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
 const dirty=p=>p.id?JSON.stringify(p.shapes)!==p.base:p.shapes.length>0||p.steps?.length>0;
 /* Every drawing carries an id and who added it. That is what lets people be shown or hidden, and two people save the same plan. */
 let me=null,users=[];
+// room: the session this page is in, if any. viewing: the token of a view-only link.
+let room=null,viewing=null;
+const ro=()=>!!(viewing||room&&room.locked&&room.host!==me?.id);
 const visible=s=>!opt.hide.includes(s.by||'');
 const nameOf=id=>(users.find(u=>u.id===id)?.name||(id?'Someone':me?'Unknown':'You'))+(me&&id===me.id?' (you)':'');
 function stamp(){for(const p of all)if(dirty(p))for(const s of p.shapes){s.id||=uid();if(!s.by&&me)s.by=me.id}}
 // Only your own drawings can be changed. Copies you make are yours.
-const own=s=>!s.by||!!me&&s.by===me.id;
+const own=s=>!ro()&&(!s.by||!!me&&s.by===me.id);
 const copies=a=>a.map(({id,by,...s})=>({...s,id:uid()}));
 const showMe=()=>{opt.hide=opt.hide.filter(h=>h!==(me?me.id:''))};
 // Three-way merge by drawing: both people's additions, moves and deletions are kept. If both changed the same drawing, mine wins.
@@ -57,20 +60,24 @@ function loadLocal(){try{all=JSON.parse(sessionStorage.getItem(DRAFTS))||[]}catc
   for(const p of all)if(p.id&&JSON.parse(p.base).some(s=>!s.id)){delete p.id;delete p.base;p.std=p.star=false;p.key=uid();p.name=(p.name+' (mine)').slice(0,40)}
   for(const p of all)if(!p.id)p.shapes=copies(p.shapes);
   // Plans from before sharing existed were kept in this browser: show them as drafts until saved or discarded.
-  for(const k in db.maps)for(const q of db.maps[k])if(q.shapes.length){q.k||=uid();if(!all.some(p=>p.key===q.k))all.push({key:q.k,map:k,name:q.name,shapes:JSON.parse(JSON.stringify(q.shapes))})}}
+  if(!room)for(const k in db.maps)for(const q of db.maps[k])if(q.shapes.length){q.k||=uid();if(!all.some(p=>p.key===q.k))all.push({key:q.k,map:k,name:q.name,shapes:JSON.parse(JSON.stringify(q.shapes))})}}
 function take(s,p){if(p&&s.rev<p.rev)return p;const base=JSON.stringify(s.shapes);if(!p){p={key:s.id,id:s.id,map:s.map};all.push(p)}
   Object.assign(p,{name:s.name,star:s.star,std:s.std,updated:s.updated,savedBy:s.savedBy,steps:s.steps||[]});if(p.base===base){p.rev=s.rev;return p}
   const here=p===plan,held=here&&drag&&drag.m,find=id=>p.shapes.find(q=>q.id===id)||null;
   p.shapes=p.base!==undefined&&dirty(p)?merge(JSON.parse(p.base),p.shapes,s.shapes):s.shapes;p.base=base;p.rev=s.rev;
   if(here){sel=sel.map(s=>find(s.id)).filter(Boolean);if(held){drag.m=held.map(({s,o})=>({s:find(s.id),o})).filter(x=>x.s);const O=new Map(drag.m.map(x=>[x.s.id,x.o]));if(O.size)drag.before=JSON.stringify(p.shapes.map(q=>O.get(q.id)||q));else drag=null}} // Someone else's change must not interrupt what I am moving.
   return p}
-async function call(method,path,body){const r=await fetch('api/'+path,{method,headers:{'content-type':'application/json'},body:body&&JSON.stringify(body),cache:'no-store'});let j={};try{j=await r.json()}catch{}
+// Plans and live messages go to the session when in one. A path from the root always means the team.
+const inSpace=path=>path[0]==='/'?path.slice(1):(room&&/^(plans|live|room|events)/.test(path)?`s/${room.id}/`:'')+path;
+async function call(method,path,body){const r=await fetch('api/'+inSpace(path),{method,headers:{'content-type':'application/json'},body:body&&JSON.stringify(body),cache:'no-store'});let j={};try{j=await r.json()}catch{}
   if(!r.ok)throw Object.assign(Error(j.error||'The server did not answer'),{status:r.status,plan:j.plan});return j}
-async function api(method,id,body){try{return await call(method,'plans'+(id?'/'+id:''),body)}catch(e){if(e.status!==401)throw e;toLogin();return null}}
+async function api(method,id,body){try{return await call(method,'plans'+(id?'/'+id:''),body)}catch(e){if(e.status!==401)throw e;room?over('ended'):toLogin();return null}}
 // The start page shows the login when nobody is signed in. Unsaved work is kept in this tab meanwhile.
-let leaving=false;function toLogin(){if(leaving)return;leaving=true;save();location.reload()}
+let leaving=false;function toLogin(){if(leaving)return;leaving=true;save();location.href='/login.html'+location.hash}
+// Another space, or back to the team: start the page afresh there.
+function jump(hash){leaving=true;save();history.replaceState(null,'','/'+hash);location.reload()}
 const leave=p=>{if(dirty(p)){p.shapes=copies(p.shapes);hist.delete(p);if(p===plan){sel=[];drag=null}delete p.id;delete p.base;p.std=p.star=false}else{all.splice(all.indexOf(p),1);if(p===plan)plan=null}};
-async function sync(first){if(drag||busy)return;let l;try{const j=await api('GET');if(!j)return;l=j.plans;if(!Array.isArray(l))throw 0;if(drag||busy)return;users=j.users||[];setMe(j.me)}catch{if(first)say('Shared plans could not be loaded');return}
+async function sync(first){if(drag||busy||viewing||leaving)return;let l;try{const j=await api('GET');if(!j)return;l=j.plans;if(!Array.isArray(l))throw 0;if(drag||busy)return;users=j.users||[];setMe(j.me);if(room)setRoom(j)}catch{if(first)say('Shared plans could not be loaded');return}
   const ids=new Set(l.map(s=>s.id));for(const s of l)take(s,all.find(p=>p.id===s.id));
   for(const p of all.filter(p=>p.id&&!ids.has(p.id)))leave(p);
   if(map){if(!plan)pickFirst();save();bar();list()}}
@@ -79,15 +86,18 @@ let inbox=[];
 function drain(){if(busy||wide||!inbox.length)return;const got=inbox;inbox=[];let fresh=false;
   for(const m of got){const p=all.find(p=>p.id===(m.gone||m.plan.id));if(m.gone){if(p){leave(p);fresh=true}continue}
     const rev=p&&p.rev;fresh||=!p;take(m.plan,p);if(p&&p===plan&&m.plan.rev>rev&&m.plan.savedBy&&m.plan.savedBy!==me?.id)say('Updated by '+nameOf(m.plan.savedBy))}
-  if(!map)return;if(!plan){drag=null;pickFirst()}save();bar();if(fresh)list()}
-function connect(){const es=new EventSource('api/events');let was=false;es.onopen=()=>{if(was)sync();was=true;places.clear();lastWhere='';where()};
-  es.onmessage=e=>{try{inbox.push(JSON.parse(e.data))}catch{return}drain()};es.addEventListener('live',e=>{try{hear(JSON.parse(e.data))}catch{}});es.onerror=()=>{if(es.readyState===2)setTimeout(connect,10000)}}
+  if(!map)return;if(!plan){drag=null;pickFirst()}
+  // In a session, an untouched empty plan gives way to the first real one on this map.
+  if(room&&fresh&&plan.auto&&!plan.id&&!dirty(plan)&&!drag){const t=tabs(map)[0];if(t.id){plan=t;sel=[]}}save();bar();if(fresh)list()}
+function connect(){const es=new EventSource('api/'+inSpace('events'));let was=false;es.onopen=()=>{if(was)sync();was=true;places.clear();lastWhere='';where()};
+  es.onmessage=e=>{try{inbox.push(JSON.parse(e.data))}catch{return}drain()};es.addEventListener('live',e=>{try{hear(JSON.parse(e.data))}catch{}});es.addEventListener('room',e=>{try{setRoom(JSON.parse(e.data))}catch{}});es.addEventListener('over',e=>{es.close();let w;try{w=JSON.parse(e.data).why}catch{}over(w)});
+  es.onerror=()=>{if(es.readyState===2&&!leaving){sync();setTimeout(()=>leaving||connect(),10000)}}}
 // Shared plans save themselves while signed in. New plans stay private until Save is pressed.
-let saveT;const autosave=(ms=150)=>{clearTimeout(saveT);saveT=setTimeout(async()=>{const p=me&&all.find(p=>p.id&&dirty(p));if(!p)return;if(busy)return autosave();
-  busy=true;let ok=false;try{ok=await push(p)}catch(e){say(e.status?e.message:'No contact with the server. Trying again')}busy=false;save();bar();drain();if(me&&all.some(p=>p.id&&dirty(p)))autosave(ok?150:5000)},ms)};
+let saveT;const autosave=(ms=150)=>{clearTimeout(saveT);saveT=setTimeout(async()=>{const p=me&&!ro()&&all.find(p=>(p.id||room)&&dirty(p));if(!p)return;const fresh=!p.id;if(busy)return autosave();
+  busy=true;let ok=false;try{ok=await push(p)}catch(e){say(e.status?e.message:'No contact with the server. Trying again')}busy=false;save();bar();if(fresh)list();drain();if(me&&!ro()&&all.some(p=>(p.id||room)&&dirty(p)))autosave(ok?150:5000)},ms)};
 
 /* ---------- login ---------- */
-function setMe(u){me=u||null;$('user').textContent=me?me.name:'Account';$('user').title='Your account'}
+function setMe(u){me=u||null;if(room)return;$('user').textContent=me?me.name:'Account';$('user').title='Your account'}
 // A small form. submit() may throw an Error, which is shown in the form.
 function sheet({title,text,fields=[],ok,extra=[],submit}){return new Promise(done=>{let out=null;const err=el('p',{className:'err',role:'alert'}),go=el('button',{className:'btn primary',textContent:ok});
   const ins=fields.map(f=>el('input',{name:f.name,type:f.type,value:f.value||'',autocomplete:f.auto,required:true,maxLength:200}));
@@ -104,10 +114,10 @@ $('user').onclick=async()=>{if(!me)return toLogin();const n=all.filter(p=>!p.id&
 
 let busy=false;
 async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){say(e.status?e.message:'No contact with the server. Nothing was changed')}busy=false;save();ui();list();drain()}
-const pickFirst=()=>{const t=tabs(map);if(!t.some(p=>!p.id))t.push(draft(map,nextName(map)));plan=t[0];sel=[]};
+const pickFirst=()=>{const t=tabs(map);if(!t.some(p=>!p.id)){const p=draft(map,nextName(map));p.auto=true;t.push(p)}plan=t[0];sel=[]};
 const savePlan=()=>run(async()=>{const p=plan;if(!dirty(p))return;stamp();
-  if(!p.id){const n=await ask({title:'Save plan for everyone',text:'Name',value:p.name,ok:'Save'});if(!n)return;p.name=n.trim().slice(0,40)||p.name}
-  if(await push(p))say('Saved for everyone. Changes to it are now shared live')});
+  if(!p.id&&!room){const n=await ask({title:'Save plan for everyone',text:'Name',value:p.name,ok:'Save'});if(!n)return;p.name=n.trim().slice(0,40)||p.name}
+  if(await push(p))say(room?'Saved for this session':'Saved for everyone. Changes to it are now shared live')});
 async function push(p){for(let n=0;n<6;n++){const sent=JSON.stringify(p.shapes);
     try{const j=await api('PUT',p.id||p.key,{map:p.map,name:p.name,shapes:p.shapes,steps:p.steps||[],rev:p.id?p.rev:0,keep:!!p.keep});if(!j)return false;delete p.keep;dropLegacy(p);p.id=j.plan.id;p.base=sent;p.rev=0;take(j.plan,p);return true}
     catch(e){if(e.status===409){if(!p.id){p.id=e.plan.id;p.base='[]';p.rev=0}take(e.plan,p)} // Someone saved in the meantime: merge and try again.
@@ -118,7 +128,7 @@ const star=async p=>{if(busy)return;
   await run(async()=>{const j=await api('PATCH',p.id,{star:!p.star});if(j){p.star=j.plan.star;say(p.star?'Starred for everyone':'Star removed')}})};
 // The tabs are rebuilt on every click, so a double-click is recognised here rather than by the browser.
 let tapped={};
-function tap(p){const t=performance.now(),twice=tapped.p===p&&t-tapped.t<450;tapped=twice?{}:{p,t};if(p!==plan){plan=p;sel=[];ui()}if(twice&&!busy)rename()}
+function tap(p){const t=performance.now(),twice=tapped.p===p&&t-tapped.t<450;tapped=twice?{}:{p,t};if(p!==plan){plan=p;sel=[];ui()}if(twice&&!busy&&!ro())rename()}
 const rename=async()=>{const p=plan,n=await ask({title:'Rename plan',text:'Name',value:p.name,ok:'Rename'});if(!n||!n.trim())return;const name=n.trim().slice(0,40);
   if(p.id)run(async()=>{const j=await api('PATCH',p.id,{name});if(j)p.name=j.plan.name});else{p.name=name;save();ui()}};
 async function discard(){const p=plan;if(!await ask({title:p.id?'Discard your changes?':'Discard this draft?',text:p.id?'The plan goes back to the saved version.':`"${p.name}" has not been saved and will be gone.`,type:null,ok:'Discard'}))return;
@@ -146,19 +156,19 @@ const sid=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>'abcdefghi
 async function changeSteps(op){const p=plan;const near=op.del&&stepsOf(p)[Math.max(0,stepNo(p,op.del)-1)]?.id;for(let n=0;busy&&n<100;n++)await new Promise(r=>setTimeout(r,50));if(!all.includes(p))return;
   if(p.id)await run(async()=>{if(dirty(p)&&!await push(p))return;const j=await api('PATCH',p.id,{step:op});if(!j)return;take(j.plan,p);if(op.add)at.set(p,op.add.id);if(op.del){hist.delete(p);at.set(p,near)}});
   else{const a=stepsOf(p);if(op.add){const i=a.findIndex(s=>s.id===op.add.after);a.splice(i<0?a.length:i+1,0,{id:op.add.id,name:''});p.steps=a;at.set(p,op.add.id)}
-    if(op.name)a.find(s=>s.id===op.name.id).name=op.name.name;if(op.del){p.steps=a.filter(s=>s.id!==op.del);p.shapes=p.shapes.filter(s=>s.st!==op.del);hist.delete(p);at.set(p,near)}save();ui()}}
+    if(op.name)a.find(s=>s.id===op.name.id).name=op.name.name;if(op.del){p.steps=a.filter(s=>s.id!==op.del);p.shapes=p.shapes.filter(s=>s.st!==op.del);hist.delete(p);at.set(p,near)}save();ui();autosave()}}
 function addStep(){if(peek)return;if(stepsOf(plan).length>=12)return say('A plan can have 12 steps');sel=[];const first=!stepsOf(plan).length&&plan.shapes.length;changeSteps({add:{id:sid(),after:cur()}}).then(()=>first&&say('Step 1 made. What you had drawn shows in every step. Mark a drawing to move it into one'))}
 async function renameStep(){const id=cur(),p=plan;if(!id)return;const n=await ask({title:'Name this step',text:'For example: Take the middle fuel',value:p.steps[stepNo(p,id)].name,ok:'OK'});if(n!==null&&p===plan&&stepNo(p,id)>=0)changeSteps({name:{id,name:n.trim().slice(0,40)}})}
 async function deleteStep(){const id=cur(),p=plan;if(!id)return;const a=p.shapes.filter(s=>s.st===id);if(!a.every(own))return say('Others have drawn in this step, so it cannot be deleted');
   if(!a.length||await ask({title:`Delete "${stepName(p,id)}"?`,text:`Your ${a.length===1?'drawing':a.length+' drawings'} in it will be deleted too. This cannot be undone.`,type:null,ok:'Delete'}))if(p===plan&&stepNo(p,id)>=0)changeSteps({del:id})}
 let stepTap={};
 function stepBar(){const box=$('steps'),a=stepsOf(plan),c=cur();box.hidden=!a.length;if(!a.length)return;const old=box.querySelector('.tabs')?.scrollLeft||0,mineSel=sel.filter(own);
-  const chip=(id,t,title)=>el('button',{className:'btn','aria-pressed':c===id,title,onclick:()=>{const now=performance.now(),twice=id&&stepTap.id===id&&now-stepTap.t<450;stepTap=twice?{}:{id,t:now};if(c!==id)goStep(id);if(twice)renameStep()}},t);
-  const where=new Set(mineSel.map(s=>stepNo(plan,s.st)<0?'':s.st)),pick=el('select',{'aria-label':'Show marked drawings in',onchange:e=>{const v=e.target.value;edit(()=>{for(const s of mineSel)if(v)s.st=v;else delete s.st});sel=sel.filter(active);ui()}},
-    ...(where.size>1?[el('option',{textContent:'Several steps',value:'-',selected:true,disabled:true})]:[]),el('option',{textContent:'Every step',value:'',selected:where.size===1&&where.has('')}),...a.map(s=>el('option',{textContent:stepName(plan,s.id),value:s.id,selected:where.size===1&&where.has(s.id)})));
-  box.replaceChildren(el('div',{className:'tabs'},chip(null,'All steps','See everything at once. What you draw here shows in every step'),...a.map(s=>chip(s.id,stepName(plan,s.id),'Double-click to name it. The arrow keys go to the next or previous step')),el('button',{className:'btn',textContent:'+ Step',title:'Add a step after this one',disabled:busy,onclick:addStep})),
+  const chip=(id,t,title)=>el('button',{className:'btn','aria-pressed':c===id,title,onclick:()=>{const now=performance.now(),twice=id&&stepTap.id===id&&now-stepTap.t<450;stepTap=twice?{}:{id,t:now};if(c!==id)goStep(id);if(twice&&!ro())renameStep()}},t);
+  const from=new Set(mineSel.map(s=>stepNo(plan,s.st)<0?'':s.st)),pick=el('select',{'aria-label':'Show marked drawings in',onchange:e=>{const v=e.target.value;edit(()=>{for(const s of mineSel)if(v)s.st=v;else delete s.st});sel=sel.filter(active);ui()}},
+    ...(from.size>1?[el('option',{textContent:'Several steps',value:'-',selected:true,disabled:true})]:[]),el('option',{textContent:'Every step',value:'',selected:from.size===1&&from.has('')}),...a.map(s=>el('option',{textContent:stepName(plan,s.id),value:s.id,selected:from.size===1&&from.has(s.id)})));
+  box.replaceChildren(el('div',{className:'tabs'},chip(null,'All steps','See everything at once. What you draw here shows in every step'),...a.map(s=>chip(s.id,stepName(plan,s.id),'Double-click to name it. The arrow keys go to the next or previous step')),...(ro()?[]:[el('button',{className:'btn',textContent:'+ Step',title:'Add a step after this one',disabled:busy,onclick:addStep})])),
     el('div',{className:'group'},...(mineSel.length?[el('label',{className:'move'},'Show marked in ',pick)]:[]),
-      ...(c?[el('label',{className:'chk',title:'Show the drawings of earlier steps, faded'},el('input',{type:'checkbox',checked:opt.trail,onchange:e=>{opt.trail=e.target.checked;save();draw()}}),'Earlier steps'),el('button',{className:'btn',textContent:'Name step',onclick:renameStep}),el('button',{className:'btn',textContent:'Delete step',onclick:deleteStep})]:[])));
+      ...(c?[el('label',{className:'chk',title:'Show the drawings of earlier steps, faded'},el('input',{type:'checkbox',checked:opt.trail,onchange:e=>{opt.trail=e.target.checked;save();draw()}}),'Earlier steps'),...(ro()?[]:[el('button',{className:'btn',textContent:'Name step',onclick:renameStep}),el('button',{className:'btn',textContent:'Delete step',onclick:deleteStep})])]:[])));
   box.querySelector('.tabs').scrollLeft=old}
 
 /* ---------- drawing ---------- */
@@ -216,7 +226,7 @@ const snap=()=>JSON.stringify(plan.shapes);
 function swap(from,to){from=from.filter(own);to=to.filter(own);const F=new Map(from.map(s=>[s.id,JSON.stringify(s)])),T=new Map(to.map(s=>[s.id,s]));let a=plan.shapes.filter(s=>!F.has(s.id)||T.has(s.id));
   for(const[id,s]of T)if(F.get(id)!==JSON.stringify(s)){const i=a.findIndex(q=>q.id===id);if(i<0)a.push(s);else a[i]=s}return a}
 function commit(before){const h=H(),after=snap();if(before===after)return;h.u.push([before,after]);if(h.u.length>200)h.u.shift();h.r=[];save();ui();autosave()}
-function step(a,b){const h=H();if(!h[a].length||drag)return;peek=null;const e=h[a].pop(),[x,y]=e.map(v=>JSON.parse(v));h[b].push(e);plan.shapes=a==='u'?swap(y,x):swap(x,y);sel=[];save();ui();autosave()}
+function step(a,b){const h=H();if(!h[a].length||drag||ro())return;peek=null;const e=h[a].pop(),[x,y]=e.map(v=>JSON.parse(v));h[b].push(e);plan.shapes=a==='u'?swap(y,x):swap(x,y);sel=[];save();ui();autosave()}
 function edit(fn){peek=null;const b=snap();fn();commit(b);draw()}
 const remove=()=>{if(sel.some(own)&&!drag)edit(()=>{plan.shapes=plan.shapes.filter(s=>!(own(s)&&sel.includes(s)));sel=[]})};
 
@@ -240,7 +250,7 @@ cv.onpointerdown=e=>{const q=pos(e),p=toMap(q);cv.setPointerCapture(e.pointerId)
   if(ptrs.size===2){cancelDrag();const[a,b]=[...ptrs.values()];pinch={d:dist(a,b),m:[(a[0]+b[0])/2,(a[1]+b[1])/2]};return draw()}
   if(ptrs.size>2)return;
   if(opt.tool==='ping'&&!e.button&&!space)return ping(p);
-  if(e.button===1||space||opt.tool==='pan'||peek&&!e.button){e.preventDefault();drag={pan:q,v:{...view}};return}
+  if(e.button===1||space||opt.tool==='pan'||(peek||viewing)&&!e.button){e.preventDefault();drag={pan:q,v:{...view}};return}
   if(e.button)return;
   if(opt.tool==='select'){
     // Shift adds or removes one. Dragging from an empty spot draws a box that marks everything inside it.
@@ -252,6 +262,7 @@ cv.onpointerdown=e=>{const q=pos(e),p=toMap(q);cv.setPointerCapture(e.pointerId)
       if(add&&sel.includes(f)){sel=sel.filter(s=>s!==f);ui();return draw()}
       if(add)sel=[...sel,f];else if(sel.includes(f))one=f;else sel=[f];adopt(f)}
     drag={m:sel.map(s=>({s,o:JSON.parse(JSON.stringify(s))})),i,p,q,one:one&&one.id,before:snap()};ui();return draw()}
+  if(ro()){say('The host has locked drawing');drag={pan:q,v:{...view}};return}
   sel=[];const ring=opt.tool==='ring';
   if(opt.tool==='text'){const f=hit(p);if(f&&isText(f)&&own(f)){e.preventDefault();return void setTimeout(()=>retype(f))}
     drag={p,q,neu:{type:'text',c:opt.color,c2:opt.color2,w:opt.width,style:'solid',pts:[p],r:0,txt:'Text'}};return draw()}
@@ -283,7 +294,7 @@ cv.onpointercancel=e=>{ptrs.delete(e.pointerId);if(!ptrs.size)pinch=null;cancelD
 cv.onauxclick=e=>e.preventDefault();
 cv.addEventListener('wheel',e=>{e.preventDefault();if(!drag)zoom(Math.exp(-Math.max(-100,Math.min(100,e.deltaY))*.002),...pos(e))},{passive:false});
 addEventListener('keydown',e=>{if(document.querySelector('dialog')||e.target.matches('input:not([type=range]):not([type=checkbox]),select'))return;const k=e.key.toLowerCase();
-  if(e.ctrlKey||e.metaKey){if(k==='s'){e.preventDefault();savePlan()}else if(k==='z'){e.preventDefault();e.shiftKey?step('r','u'):step('u','r')}else if(k==='y'){e.preventDefault();step('r','u')}else if(k==='a'){e.preventDefault();if(!drag&&!peek){setTool('select');sel=plan.shapes.filter(s=>own(s)&&visible(s)&&active(s));ui()}}return}
+  if(e.ctrlKey||e.metaKey){if(k==='s'){e.preventDefault();if(!ro())savePlan()}else if(k==='z'){e.preventDefault();e.shiftKey?step('r','u'):step('u','r')}else if(k==='y'){e.preventDefault();step('r','u')}else if(k==='a'){e.preventDefault();if(!drag&&!peek){setTool('select');sel=plan.shapes.filter(s=>own(s)&&visible(s)&&active(s));ui()}}return}
   if(k===' '&&!e.target.matches('button,input')){space=true;e.preventDefault()}
   else if((k==='arrowleft'||k==='arrowright')&&!e.altKey){if(!e.target.matches('input')&&stepsOf(plan).length){e.preventDefault();nudge(k==='arrowleft'?-1:1)}}
   else if(k==='delete'||k==='backspace')remove();
@@ -294,7 +305,7 @@ addEventListener('keyup',e=>{if(e.key===' ')space=false});addEventListener('blur
 
 /* ---------- live pointers and pings ----------
    Positions go to the others looking at the same saved plan. Nothing is stored. Everyone has the same colour on every screen. */
-const HUES=['#19c8ff','#ff5fa8','#b6f23c','#ffa531','#b794ff','#ff6b5e'],hue=id=>HUES[Math.max(0,users.findIndex(u=>u.id===id))%HUES.length];
+const HUES=['#19c8ff','#ff5fa8','#b6f23c','#ffa531','#b794ff','#ff6b5e'],hue=id=>{const i=users.findIndex(u=>u.id===id);return HUES[(users[i]?.h??Math.max(0,i))%HUES.length]};
 const dot=id=>{const i=el('i',{className:'dot',title:'Colour of the mouse pointer'});i.style.background=hue(id);return i};
 const lv=$('live'),lx=lv.getContext('2d'),mates=new Map();let pings=[],mouse=null,lastSent='',sentAt=0,pointT=0,inFlight=false,alone=false,liveRaf=0;
 function point(){if(!me||pointT||inFlight)return;const want=()=>opt.live&&mouse&&plan&&plan.id?{plan:plan.id,x:mouse[0],y:mouse[1]}:{off:true};
@@ -304,7 +315,7 @@ function point(){if(!me||pointT||inFlight)return;const want=()=>opt.live&&mouse&
 cv.addEventListener('pointermove',e=>{mouse=toMap(pos(e));point()});cv.addEventListener('pointerleave',()=>{mouse=null;point()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){mouse=null;point()}});
 async function ping(p){if(!me)return;pings.push({by:me.id,plan,x:p[0],y:p[1],t:performance.now()});paintLive();
-  if(!plan.id)return say('Only you see this ping. Save the plan first, then others can see it');
+  if(!plan.id)return say(room?'Only you see this ping. Draw something first, then others can see this plan':'Only you see this ping. Save the plan first, then others can see it');
   try{if(!(await call('POST','live',{plan:plan.id,x:p[0],y:p[1],ping:true})).n)say('Nobody else is here to see the ping right now')}catch(e){say(e.status?e.message:'No contact with the server')}}
 function hear(m){if('where'in m){if(m.where)places.set(m.by,m.where);else places.delete(m.by);if(map&&plan)people();if(!m.off)return}if(m.off){mates.delete(m.by);return paintLive()}const p=all.find(p=>p.id===m.plan),now=performance.now();if(!p)return;
   if(m.ping){pings.push({by:m.by,plan:p,x:m.x,y:m.y,t:now});if(p!==plan){const mp=MAPS.find(x=>x.id===p.map);if(mp)say(`${nameOf(m.by)} pinged on ${mp.name}, "${p.name}"`,()=>{if(!all.includes(p))return;goTo(mp,p);pings.push({by:m.by,plan:p,x:m.x,y:m.y,t:performance.now()});paintLive()})}}
@@ -358,7 +369,7 @@ function swatches(box,cur,fn){
     el('span',{className:'team'},...opt.custom.map(c=>sw(c,'Your colour '+c)),el('label',{className:'pick',title:'Pick any colour'},pick,'Pick colour')))}
 // The side panel is hidden on narrow windows; the list then sits on the map.
 const peopleBox=el('div',{id:'people'}),narrow=matchMedia('(max-width:1050px)');narrow.onchange=()=>map&&people();
-function people(){const box=peopleBox,home=narrow.matches?$('stage'):$('peopleHere');if(!home)return;if(box.parentNode!==home)home.append(box);const n=new Map(me?[[me.id,0]]:[]);for(const s of plan.shapes)n.set(s.by||'',(n.get(s.by||'')||0)+1);for(const id of places.keys())if(!n.has(id))n.set(id,0);
+function people(){const box=peopleBox,home=narrow.matches?$('stage'):$('peopleHere');if(!home)return;if(box.parentNode!==home)home.append(box);const n=new Map(me?[[me.id,0]]:[]);for(const s of plan.shapes)n.set(s.by||'',(n.get(s.by||'')||0)+1);for(const id of [...places.keys(),...users.filter(u=>u.here).map(u=>u.id)])if(!n.has(id))n.set(id,0);
   box.replaceChildren(el('h3',{textContent:'Added by'}),...[...n].flatMap(([id,c])=>[el('label',{className:'chk'},el('input',{type:'checkbox',checked:!opt.hide.includes(id),onchange:e=>{opt.hide=opt.hide.filter(h=>h!==id);if(!e.target.checked)opt.hide.push(id);sel=sel.filter(visible);save();ui()}}),...(id?[dot(id)]:[]),nameOf(id),el('small',{textContent:c})),...placeOf(id)]),
     ...(n.size?[]:[el('p',{textContent:'Nothing drawn yet.'})]),...(sel.length>1?[el('p',{textContent:`${sel.length} drawings marked`})]:sel.length?[el('p',{textContent:'Selected: added by '+nameOf(sel[0].by||'')+(own(sel[0])?'':'. Only they can change it.')})]:[]))}
 function ui(){
@@ -369,17 +380,17 @@ function ui(){
 // In a step, Clear leaves the other steps and what shows in every step.
 const clears=s=>own(s)&&(!cur()||s.st===cur());
 // Rebuilt on its own when others change something, so an open colour picker stays open.
-function bar(){where();if(vers&&vers.p!==plan)closeVersions();else if(vers)showVersions();const h=H();$('undo').disabled=!h.u.length;$('redo').disabled=!h.r.length;$('del').disabled=!sel.some(own);const c=cur();$('clear').disabled=!plan.shapes.some(clears);$('clear').title=c?'Remove everything you added to this step':'Remove everything you added to this plan';people();stepBar();
+function bar(){where();if(vers&&vers.p!==plan)closeVersions();else if(vers)showVersions();const h=H();$('undo').disabled=!h.u.length||ro();$('redo').disabled=!h.r.length||ro();$('del').disabled=!sel.some(own);const c=cur();$('clear').disabled=!plan.shapes.some(clears);$('clear').title=c?'Remove everything you added to this step':'Remove everything you added to this plan';people();stepBar();
   const b=(t,fn,o={})=>el('button',{className:'btn',textContent:t,onclick:fn,...o}),d=dirty(plan),ts=tabs(map);
   const scroll=$('plans').querySelector('.tabs')?.scrollLeft||0;
-  $('plans').replaceChildren(el('div',{className:'tabs'},...ts.map(p=>el('div',{className:'tab'+(p===plan?' on':'')+(p.id?'':' draft')},
-      el('button',{className:'star'+(p.star?' on':''),textContent:p.star?'★':'☆',title:p.star?'Remove star':'Star: keep this plan first','aria-label':(p.star?'Remove star from ':'Star ')+p.name,'aria-pressed':!!p.star,disabled:busy,onclick:()=>star(p)}),
+  const lock=ro();$('plans').replaceChildren(el('div',{className:'tabs'},...ts.map(p=>el('div',{className:'tab'+(p===plan?' on':'')+(p.id?'':' draft')},
+      el('button',{className:'star'+(p.star?' on':''),textContent:p.star?'★':'☆',title:p.star?'Remove star':'Star: keep this plan first','aria-label':(p.star?'Remove star from ':'Star ')+p.name,'aria-pressed':!!p.star,disabled:busy||lock,onclick:()=>star(p)}),
       el('button',{className:'name',title:(p.id?(dirty(p)?'Has changes that are not saved':'Saved for everyone'+(p.savedBy?', last by '+nameOf(p.savedBy):'')):'Draft, not saved')+'. Double-click to rename','aria-pressed':p===plan,onclick:()=>tap(p)},p.name+(dirty(p)?' •':'')))),
-    b('+ New plan',()=>{plan=draft(map,nextName(map));sel=[];save();ui()})),
-    el('div',{className:'group'},b('Rename',rename),...(stepsOf(plan).length?[]:[b('Add steps',addStep,{title:'Split this plan into steps, shown one at a time',disabled:busy})]),b('Flip',flip,{title:'Make a copy for the other starting side'}),b('Duplicate',()=>{plan=draft(map,plan.name+' copy',copies(JSON.parse(snap())),plan.steps);sel=[];save();ui()},{title:'Make your own copy, which you can change freely'}),
-      ...(plan.id?[b('Older versions',()=>vers?(closeVersions(),bar()):openVersions(),{'aria-pressed':!!vers,title:'Look at how this plan was before, and bring it back'})]:[]),
-      ...(d&&!(plan.id&&me)?[b('Discard',discard)]:[]),...(plan.id&&!plan.std&&plan.shapes.every(own)?[b('Delete plan',removePlan,{disabled:busy})]:[]),b(plan.id&&(!d||me)?'Saved':'Save',savePlan,{disabled:!d||busy,className:'btn primary',title:plan.id&&me?'Changes to shared plans are saved and shown to everyone at once':'Save for everyone (Ctrl+S)'})));
-  $('plans').querySelector('.tabs').scrollLeft=scroll;
+    ...(lock?[]:[b('+ New plan',()=>{plan=draft(map,nextName(map));sel=[];save();ui()})])),
+    lock?el('div',{className:'group'},el('span',{className:'note',textContent:'The host has locked drawing'}),...keepers(b)):el('div',{className:'group'},...keepers(b),b('Rename',rename),...(stepsOf(plan).length?[]:[b('Add steps',addStep,{title:'Split this plan into steps, shown one at a time',disabled:busy})]),b('Duplicate',()=>{plan=draft(map,plan.name+' copy',copies(JSON.parse(snap())),plan.steps);sel=[];save();ui()},{title:'Make your own copy, which you can change freely'}),
+      ...(plan.id&&!room?[b('Older versions',()=>vers?(closeVersions(),bar()):openVersions(),{'aria-pressed':!!vers,title:'Look at how this plan was before, and bring it back'})]:[]),
+      ...(d&&!(plan.id&&me)?[b('Discard',discard)]:[]),...(plan.id&&!plan.std&&plan.shapes.every(own)?[b('Delete plan',removePlan,{disabled:busy})]:[]),b(plan.id&&(!d||me)?'Saved':'Save',savePlan,{disabled:!d||busy,className:'btn primary',hidden:!!room,title:plan.id&&me?'Changes to shared plans are saved and shown to everyone at once':'Save for everyone (Ctrl+S)'})));
+  $('vlink').disabled=!plan.id;$('plans').querySelector('.tabs').scrollLeft=scroll;
   draw()}
 $('width').oninput=e=>{opt.width=+e.target.value;const a=sel.filter(own);if(a.length){wide||=snap();for(const s of a)s.w=opt.width;draw()}};
 // A slider moved away and back again gives no change event, so letting go counts too.
@@ -405,23 +416,13 @@ function info(){const m=map,cnt=k=>m.points.filter(p=>p.k===k).length,inc={fuel:
   for(const k in KINDS)out.push(el('div',{className:'row'},el('img',{src:`icons/${k}.webp`,alt:''}),KINDS[k],el('b',{textContent:cnt(k)}),el('small',{textContent:inc[k]?'+'+tidy(inc[k]):''})));
   if(m.games){const a=m.axis*100;const i=el('i');i.style.width=a+'%';out.push(el('h3',{textContent:'Win rate'}),el('div',{className:'row'},`Axis ${a.toFixed(1)}%`,el('b',{textContent:`Allies ${(100-a).toFixed(1)}%`})),el('div',{className:'bar'},i),el('p',{textContent:`${m.games.toLocaleString('en')} games this patch, as of 28 Dec 2026`}))}
   out.push(el('div',{id:'peopleHere'}),el('h3',{textContent:'Show on map'}));
-  for(const[k,n]of[['icons','Points and starts'],['values','Income values'],['sectors','Sector borders'],['live','Live mouse pointers']])out.push(el('label',{className:'chk'},el('input',{type:'checkbox',checked:opt[k],onchange:e=>{opt[k]=e.target.checked;save();if(k==='live')point();draw()}}),n));
-  out.push(el('h3',{textContent:'Shortcuts'}),el('dl',{id:'keys'},...KEYS.flatMap(([k,d])=>[el('dt',{},...k.split(' ').map(x=>x==='+'||x==='or'?` ${x} `:el('kbd',{textContent:x}))),el('dd',{textContent:d})])));
+  for(const[k,n]of[['icons','Points and starts'],['values','Income values'],['sectors','Sector borders'],...(viewing?[]:[['live','Live mouse pointers']])])out.push(el('label',{className:'chk'},el('input',{type:'checkbox',checked:opt[k],onchange:e=>{opt[k]=e.target.checked;save();if(k==='live')point();draw()}}),n));
+  if(!viewing)out.push(el('h3',{textContent:'Shortcuts'}),el('dl',{id:'keys'},...KEYS.flatMap(([k,d])=>[el('dt',{},...k.split(' ').map(x=>x==='+'||x==='or'?` ${x} `:el('kbd',{textContent:x}))),el('dd',{textContent:d})])));
   out.push(el('p',{style:'margin-top:20px',textContent:'Version '+VERSION}),el('p',{},'Map data from ',el('a',{href:`https://coh3stats.com/explorer/maps/${m.id}`,target:'_blank',rel:'noopener',textContent:'COH3 Stats'}),'. Fan project, not affiliated with Relic Entertainment.'));
   $('info').replaceChildren(...out)}
 function open(m){map=m;opt.mode=m.mode;sel=[];drag=null;pickFirst();
   const i=new Image();i.onload=()=>{if(map===m)draw()};i.onerror=()=>say('The map picture could not be loaded');i.src=`maps/${m.id}.webp`;img=i;
   document.title=`${m.name} – COH3 Tactics`;save();info();ui();list();fit()}
-
-/* ---------- the other starting side ----------
-   Most maps are the same when turned half way round, others when mirrored. The points show which fits best. */
-const TURNS=[(x,y,W,H)=>[W-x,H-y],(x,y,W)=>[W-x,y],(x,y,W,H)=>[x,H-y],(x,y)=>[y,x],(x,y,W,H)=>[W-y,H-x]];
-function mirror(m){const[W,H]=dims(m),fit=TURNS.slice(0,Math.abs(W-H)<3?5:3).map(f=>{let sum=0;for(const p of m.points){const[x,y]=f(p.x*W,p.y*H,W,H);
-    sum+=Math.min(400,...m.points.filter(o=>o.k===p.k&&(p.k!=='starting_position'||o.s%2!==p.s%2)).map(o=>Math.hypot(o.x*W-x,o.y*H-y)))}return{f:(x,y)=>f(x,y,W,H),off:sum/(m.points.length||1)}});
-  return fit.sort((a,b)=>a.off-b.off)[0]}
-function flip(){const{f,off}=mirror(map),turn=a=>a.map(s=>({...s,pts:s.pts.map(p=>f(...p).map(v=>Math.round(v*10)/10))})),from=plan;
-  plan=draft(map,from.name.slice(0,32)+' flipped',copies(turn(JSON.parse(snap()))),from.steps);sel=[];save();ui();
-  say(off>50?'Flipped copy made. The two sides of this map differ, so check the positions':'Flipped copy made for the other side. Press Save to share it')}
 
 /* ---------- plan files ---------- */
 // Whatever a file or link holds, only valid drawings come through.
@@ -456,12 +457,71 @@ async function decode(t){const z=Uint8Array.from(atob(t.replace(/-/g,'+').replac
   return{m,name:String(d[2]).slice(0,40),steps,shapes:d[3].slice(0,500).map(a=>{const type=TYPES[a[0]],f=a[6],pts=[];for(let i=0;i+1<f.length;i+=2)pts.push([+f[i],+f[i+1]]);return clean({type,c:a[1],c2:a[2]||'#ffffff',w:+a[3],style:STYLES[a[4]]?.[0],r:+a[5],pts,txt:a[7],st:a[8]},ids)})}}
 // What a drawing looks like, without its id or owner.
 const look=a=>JSON.stringify(a.map(s=>[s.type,s.c,s.style==='two'?s.c2:0,Math.round(s.w),s.style,Math.round(s.r||0),s.pts.flat().map(Math.round),s.txt||0,s.st||0]));
+/* ---------- view-only links ---------- */
+const copyText=async(t,ok)=>{try{await navigator.clipboard.writeText(t);say(ok)}catch{prompt('Copy this',t)}};
+$('vlink').onclick=async()=>{const p=plan;if(!p.id)return;const ask1=on=>call('POST',`plans/${p.id}/view`,on===undefined?{}:{on});let t;
+  try{t=(await ask1()).token}catch(e){return say(e.status?e.message:'No contact with the server')}
+  const d=el('dialog'),err=el('p',{className:'err',role:'alert'}),go=async on=>{err.textContent='';try{t=(await ask1(on)).token;show()}catch(e){err.textContent=e.status?e.message:'No contact with the server'}},b=(x,fn,c='')=>el('button',{className:'btn '+c,textContent:x,onclick:fn});
+  const show=()=>d.replaceChildren(el('h2',{textContent:'View-only link'}),el('p',{textContent:t?`Anyone with this link can see "${p.name}", also when it changes, without logging in. They cannot change it, and they see no other plans or names.`:`Make a link that shows "${p.name}" to people without a login. They can look but not change anything, and they see later changes too.`}),err,
+    el('div',{className:'group'},b('Close',()=>d.close()),...(t?[b('Turn link off',()=>go(false)),b('Copy link',()=>{d.close();copyText(location.origin+'/#v='+t,'View-only link copied')},'primary')]:[b('Make link',()=>go(true),'primary')])));
+  show();d.onclose=()=>d.remove();document.body.append(d);d.showModal()};
+// The page behind such a link: one plan, looked up again every few seconds.
+async function startView(token){viewing=token;leaving=true;document.body.classList.add('view');opt.tool='select';let tag='',lost=false;
+  const look1=async()=>{if(lost)return;let j;try{j=await call('POST','view',{token,tag})}catch(e){if(e.status===404){lost=true;notice('This link no longer works','It was turned off, or the plan was deleted.',[['Close',()=>location.replace('/')]])}return}
+    if(j.same)return;tag=j.tag;const m=MAPS.find(m=>m.id===j.map);if(!m)return;const v={name:j.name,shapes:j.shapes,steps:j.steps,base:JSON.stringify(j.shapes)};
+    if(plan)Object.assign(plan,v);else{all=[{key:'view',id:'view',map:m.id,updated:0,...v}];open(m)}
+    document.querySelector('h1').textContent=j.name;document.title=`${j.name} – ${m.name}`;bar()};
+  await look1();setInterval(()=>{if(!document.hidden)look1()},5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)look1()})}
+function notice(title,text,buttons){const d=el('dialog',{},el('h2',{textContent:title}),el('p',{textContent:text}),el('div',{className:'group'},...buttons.map(([t,fn],i)=>el('button',{className:'btn'+(i===buttons.length-1?' primary':''),textContent:t,onclick:fn}))));d.oncancel=e=>e.preventDefault();document.body.append(d);d.showModal()}
+
+/* ---------- sessions ----------
+   In a session this same page shows the session's own plans instead of the team's. */
+const pretty=c=>c.slice(0,4)+'-'+c.slice(4),invite=()=>location.origin+'/#s='+room.code;
+function setRoom(j){if(!room||!j.code)return;const was=ro();if(j.code!==room.code){room.code=j.code;history.replaceState(null,'','/#s='+j.code)}
+  const before=new Set(users.filter(u=>u.here).map(u=>u.id));if(roomSeen)for(const u of j.users)if(u.here&&!before.has(u.id)&&u.id!==me?.id)say(u.name+' is here');roomSeen=true;
+  room.host=j.host;room.locked=j.locked;users=j.users;const n=users.filter(u=>u.here).length;$('session').textContent=`Session: ${n} of 6`;
+  if(was!==ro()){sel=[];cancelDrag();say(ro()?'The host has locked drawing':'You can draw again');autosave()}if(map&&plan)bar();if(roomBox)roomBox()}
+let roomSeen=false,roomBox=null,ended=false;
+const manage=async b=>{const j=await call('POST','room',b);if(j.room)setRoom(j.room)};
+const keepers=b=>room&&me?.team?[b('Copy to team plans',async()=>{const p=plan;if(!p.shapes.length)return say('Draw something first');try{await call('PUT','/plans/'+uid(),{map:p.map,name:p.name,shapes:copies(p.shapes),steps:stepsOf(p),rev:0});say('Copied. You find it under your team plans')}catch(e){say(e.status?e.message:'No contact with the server')}},{title:'Keep this plan after the session'})]:[];
+function over(why){if(ended)return;ended=leaving=true;document.querySelectorAll('dialog').forEach(d=>d.close());const some=plan&&plan.shapes.length;
+  notice(why==='removed'?'You were removed from the session':'This session has ended',some?`You can still save "${plan.name}" as a file.`:'Thanks for joining.',[...(some?[['Save as file',()=>$('fsave').click()]]:[]),['Close',()=>location.replace('/')]])}
+function roomDialog(){const d=el('dialog',{className:'room'}),err=el('p',{className:'err',role:'alert'}),b=(t,fn,o={})=>el('button',{className:'btn',textContent:t,onclick:async()=>{err.textContent='';try{await fn()}catch(e){err.textContent=e.status?e.message:'No contact with the server'}},...o});
+  let sure=null;const host=()=>room.host===me?.id;
+  roomBox=()=>{const people=users.filter(u=>!u.gone);
+    d.replaceChildren(el('h2',{textContent:'Session'}),el('p',{textContent:'Friends join with the link, or with the code on the login page. No account needed.'}),el('div',{className:'code',textContent:pretty(room.code)}),
+      el('div',{className:'group left'},b('Copy invite link',()=>copyText(invite(),'Invite link copied'),{className:'btn primary'}),b('Copy code',()=>copyText(pretty(room.code),'Code copied')),...(host()?[b('New code',()=>manage({renew:true}),{title:'The old link and code stop working. People already here stay'})]:[])),
+      el('h3',{textContent:`People: ${people.length} of 6`}),...people.map(u=>el('div',{className:'person'},dot(u.id),u.name+(u.id===me?.id?' (you)':''),el('small',{textContent:(u.id===room.host?'host':'')+(u.here?'':(u.id===room.host?', ':'')+'away')}),
+        ...(host()&&u.id!==me.id?sure===u.id?[b('Remove',()=>manage({remove:u.id})),b('Remove with drawings',()=>manage({remove:u.id,wipe:true}))]:[b('Remove…',()=>{sure=u.id;roomBox()})]:[]))),
+      ...(host()?[el('label',{className:'chk'},el('input',{type:'checkbox',checked:room.locked,onchange:e=>manage({lock:e.target.checked}).catch(()=>roomBox())}),'Only I can draw')]:[]),
+      el('p',{textContent:'The session and its plans are deleted 24 hours after the last person leaves. '+(me?.team?'Use Copy to team plans to keep one.':'Use Save file to keep a plan.')}),err,
+      el('div',{className:'group'},...(host()?[sure==='end'?b('Yes, end it for everyone',()=>{leaving=ended=true;return manage({end:true}).then(()=>jump(''),e=>{leaving=ended=false;throw e})}):b('End session…',()=>{sure='end';roomBox()})]:[]),
+        ...(me?.team?[b('Back to team plans',()=>jump(''),{title:'The session goes on. You can return to it'})]:[]),...(host()?[]:[b('Leave',()=>{leaving=ended=true;return manage({leave:true}).then(()=>jump(''),e=>{leaving=ended=false;throw e})})]),b('Close',()=>d.close())))};
+  roomBox();d.onclose=()=>{roomBox=null;d.remove()};document.body.append(d);d.showModal()}
+async function startDialog(){let mineNow=[];try{mineNow=(await call('GET','me')).rooms}catch{}
+  const d=el('dialog',{className:'room'}),err=el('p',{className:'err',role:'alert'}),code=el('input',{maxLength:12,placeholder:'ABCD-2345','aria-label':'Invite code',autocomplete:'off'}),fail=e=>{err.textContent=e.status?e.message:'No contact with the server'};
+  const start=async p=>{err.textContent='';try{jump('#s='+(await call('POST','rooms',p?{plan:{map:p.map,name:p.name,shapes:p.shapes,steps:stepsOf(p)}}:{})).code)}catch(e){fail(e)}};
+  d.append(el('h2',{textContent:'Play with friends'}),el('p',{textContent:'A session is a shared map for up to 6 people. Friends join with a link or code, without an account. They never see your team plans.'}),
+    ...mineNow.map(x=>el('div',{className:'person'},`${x.host?'Your session':'Session'} ${pretty(x.code)}`,el('small',{textContent:x.people+' here'}),el('button',{className:'btn',textContent:'Go back in',onclick:()=>jump('#s='+x.code)}))),
+    el('div',{className:'group left'},...(plan.shapes.length?[el('button',{className:'btn primary',textContent:'Start with a copy of this plan',onclick:()=>start(plan)})]:[]),el('button',{className:'btn'+(plan.shapes.length?'':' primary'),textContent:'Start empty',onclick:()=>start(null)})),
+    el('form',{className:'joinrow',onsubmit:async e=>{e.preventDefault();err.textContent='';if(!code.value.trim())return;try{jump('#s='+(await call('POST','join',{code:code.value})).code)}catch(x){fail(x)}}},el('label',{},'Or join with a code ',code),el('button',{className:'btn',textContent:'Join'})),err,
+    el('div',{className:'group'},el('button',{className:'btn',textContent:'Close',onclick:()=>d.close()})));
+  d.onclose=()=>d.remove();document.body.append(d);d.showModal()}
+$('session').onclick=()=>room?roomDialog():startDialog();
+
 $('link').onclick=async()=>{const u=location.href.split('#')[0]+'#p='+await encode();try{await navigator.clipboard.writeText(u);say(u.length>1900?'Link copied, but it is too long for one Discord message':'Link copied. It opens this plan for anyone with a login')}catch{prompt('Copy this link',u)}};
 async function fromLink(){const h=location.hash;if(!h.startsWith('#p='))return false;history.replaceState(null,'',location.pathname+location.search);
   try{const d=await decode(h.slice(3));open(d.m);const same=mine(d.m).find(p=>look(p.shapes)===look(d.shapes));plan=same||draft(d.m,d.name,d.shapes,d.steps);sel=[];save();ui();say('Opened shared plan');list();return true}
   catch{say('That link is damaged or incomplete');return false}}
-addEventListener('hashchange',fromLink);
+addEventListener('hashchange',()=>/^#[sv]=/.test(location.hash)?jump(location.hash):fromLink());
 new ResizeObserver(()=>map&&(fitted?fit():draw())).observe($('stage'));
 addEventListener('beforeunload',e=>{keep();if(!leaving&&all.some(dirty))e.preventDefault()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(()=>{if(!document.hidden)sync()},30000);
-(async()=>{loadLocal();await sync(true);connect();if(!await fromLink()&&!map)open(MAPS.find(m=>m.id===db.last)||MAPS.find(m=>m.id==='powderkeg_8p')||MAPS[0])})();
+(async()=>{const[,kind,arg]=/^#([sv])=([\w-]+)$/.exec(location.hash)||[];
+  if(kind==='v')return startView(arg);
+  const login=h=>{leaving=true;location.replace('/login.html'+h)};
+  if(kind==='s')try{const j=await call('POST','join',{code:arg});room={id:j.id,code:j.code};DRAFTS+='-'+j.id;document.body.classList.add('room');history.replaceState(null,'','/#s='+j.code)}
+    catch(e){if(!e.status)return say('No contact with the server. Reload the page to try again');const w=await call('GET','me').catch(()=>({}));if(!w.me)return login(location.hash);history.replaceState(null,'','/');setTimeout(()=>say(e.message),600)}
+  else{const w=await call('GET','me').catch(()=>null);if(w&&!w.me)return w.rooms[0]?jump('#s='+w.rooms[0].code):login(location.hash)}
+  loadLocal();await sync(true);if(ended)return;connect();if(room&&!all.some(p=>p.map===db.last&&p.id)){const p=all.find(p=>p.id);if(p)db.last=p.map}
+  if(!await fromLink()&&!map)open(MAPS.find(m=>m.id===db.last)||MAPS.find(m=>m.id==='powderkeg_8p')||MAPS[0])})();

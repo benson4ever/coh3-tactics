@@ -21,6 +21,7 @@ button:hover{background:#1864ab}button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid #74c0fc;outline-offset:1px}
 .err{color:#ff8a80;min-height:1.45em;margin-top:12px}
 [hidden]{display:none}
+.other{background:none;color:#a5d8ff;font-weight:400;padding:6px}.other:hover{background:none;text-decoration:underline}
 @media(max-width:700px){body{place-items:center;padding:16px}}
 </style>
 </head>
@@ -43,20 +44,42 @@ button:hover{background:#1864ab}button:disabled{opacity:.5;cursor:default}
     <p class="err" role="alert"></p>
     <button>Save and continue</button>
   </form>
+  <form id="join" method="post" hidden>
+    <h1>Join a session</h1>
+    <p>A friend invited you to look at a map together. No account needed.</p>
+    <label>Your name<input name="name" autocomplete="nickname" required maxlength="20"></label>
+    <label>Invite code<input name="code" autocomplete="off" required maxlength="12" placeholder="ABCD-2345"></label>
+    <p class="err" role="alert"></p>
+    <button>Join</button>
+  </form>
+  <button id="other" type="button" class="other">I have an invite code</button>
   <noscript><p>This page needs JavaScript.</p></noscript>
 </main>
 <script>
 'use strict';
-const first=document.getElementById('in'),next=document.getElementById('new');
+const first=document.getElementById('in'),next=document.getElementById('new'),join=document.getElementById('join'),other=document.getElementById('other');
+// This page stands in for the start page, or has its own address. Either way the app opens at / with the same link.
+const go=h=>{if(location.pathname==='/'){history.replaceState(null,'','/'+h);location.reload()}else location.replace('/'+h)};
 async function post(path,body){let r,j={};try{r=await fetch('/api/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})}catch{throw Error('No contact with the server')}
   try{j=await r.json()}catch{}if(!r.ok)throw Error(j.error||'The server did not answer. Try again in a moment');return j}
 function handle(form,fn){form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button'),err=form.querySelector('.err');err.textContent='';b.disabled=true;
   try{await fn(form.elements)}catch(x){err.textContent=x.message}b.disabled=false}}
 // The address stays the same, so a shared plan link still opens its plan after signing in.
-handle(first,async f=>{const j=await post('login',{email:f.email.value,password:f.password.value});if(j.me)return location.reload();
+handle(first,async f=>{const j=await post('login',{email:f.email.value,password:f.password.value});if(j.me)return go(location.hash);other.hidden=true;
   next.elements.email.value=f.email.value;first.hidden=true;next.hidden=false;next.elements.next.focus()});
 handle(next,async f=>{if(f.next.value!==f.again.value)throw Error('The two passwords are not the same');
-  await post('password',{email:first.elements.email.value,password:first.elements.password.value,next:f.next.value});location.reload()});
+  await post('password',{email:first.elements.email.value,password:first.elements.password.value,next:f.next.value});go(location.hash)});
+const swap=on=>{join.hidden=!on;first.hidden=on;other.textContent=on?'Sign in instead':'I have an invite code';(on?join.elements.name:first.elements.email).focus()};
+other.onclick=()=>swap(join.hidden);
+handle(join,async f=>{const j=await post('join',{name:f.name.value,code:f.code.value});try{localStorage.setItem('coh3-name',f.name.value)}catch{}go('#s='+j.code)});
+async function begin(){const[,kind,arg]=/^#([sv])=([\w-]+)$/.exec(location.hash)||[],note=t=>{document.querySelector('form:not([hidden]) .err').textContent=t};
+  if(kind==='s'){swap(true);join.elements.code.value=arg;try{join.elements.name.value=localStorage.getItem('coh3-name')||''}catch{}}
+  // Tried once, so a browser that refuses cookies does not go round in circles.
+  const once=()=>{try{const k='coh3-tried',t=+sessionStorage.getItem(k)||0;if(Date.now()-t<8000)return false;sessionStorage.setItem(k,Date.now());return true}catch{return false}};
+  if(kind==='v'){try{await post('view',{token:arg})}catch(e){return note(e.message)}return once()?go(location.hash):note('Your browser has to allow cookies to show this plan')}
+  // Coming from a link on another site, this page can appear although you are signed in.
+  try{const w=await(await fetch('/api/me',{cache:'no-store'})).json();if((w.me||w.rooms[0]&&!kind||kind&&w.rooms.some(x=>x.code===arg.toUpperCase().replace(/[^A-Z0-9]/g,'')))&&once())go(location.hash)}catch{}}
+addEventListener('hashchange',begin);begin();
 </script>
 </body>
 </html>
