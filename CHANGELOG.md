@@ -6,6 +6,12 @@ Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 - MINOR (1.1.0): a new feature, everything existing still works
 - MAJOR (2.0.0): a big change, such as the public version
 
+## [1.3.1] - 2026-12-29
+
+- Starting a session shows the invite link at once
+- Clearer wording: Leave session, and Save to my plans
+- Old sessions can be ended from the Session list
+
 ## [1.3.0] - 2026-12-29
 
 - Sessions: draw, point and ping together with up to 6 people. Friends join with an invite link or code, without an account

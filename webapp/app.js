@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='1.3.0';
+const VERSION='1.3.1';
 const $=id=>document.getElementById(id), MAPS=window.MAPS, MODES=['1v1','2v2','3v3','4v4'];
 // Player colours as in the game: our team, then the enemy team. The shades are matched by eye.
 const PALETTE=[['Us',[['#ffd91a','Yellow'],['#3fd02f','Green'],['#2f7bff','Blue'],['#1fe0d0','Turquoise']]],['Enemy',[['#f0261e','Red'],['#ff8a12','Orange'],['#ff6fc4','Pink'],['#a24bff','Purple']]],['',[['#ffffff','White']]]];
@@ -483,26 +483,31 @@ function setRoom(j){if(!room||!j.code)return;const was=ro();if(j.code!==room.cod
   if(was!==ro()){sel=[];cancelDrag();say(ro()?'The host has locked drawing':'You can draw again');autosave()}if(map&&plan)bar();if(roomBox)roomBox()}
 let roomSeen=false,roomBox=null,ended=false;
 const manage=async b=>{const j=await call('POST','room',b);if(j.room)setRoom(j.room)};
-const keepers=b=>room&&me?.team?[b('Copy to team plans',async()=>{const p=plan;if(!p.shapes.length)return say('Draw something first');try{await call('PUT','/plans/'+uid(),{map:p.map,name:p.name,shapes:copies(p.shapes),steps:stepsOf(p),rev:0});say('Copied. You find it under your team plans')}catch(e){say(e.status?e.message:'No contact with the server')}},{title:'Keep this plan after the session'})]:[];
+const keepers=b=>room&&me?.team?[b('Save to my plans',async()=>{const p=plan;if(!p.shapes.length)return say('Draw something first');try{await call('PUT','/plans/'+uid(),{map:p.map,name:p.name,shapes:copies(p.shapes),steps:stepsOf(p),rev:0});say('Saved. You find it with your own plans when you leave the session')}catch(e){say(e.status?e.message:'No contact with the server')}},{title:'Keep a copy of this plan with your own plans'})]:[];
 function over(why){if(ended)return;ended=leaving=true;document.querySelectorAll('dialog').forEach(d=>d.close());const some=plan&&plan.shapes.length;
   notice(why==='removed'?'You were removed from the session':'This session has ended',some?`You can still save "${plan.name}" as a file.`:'Thanks for joining.',[...(some?[['Save as file',()=>$('fsave').click()]]:[]),['Close',()=>location.replace('/')]])}
-function roomDialog(){const d=el('dialog',{className:'room'}),err=el('p',{className:'err',role:'alert'}),b=(t,fn,o={})=>el('button',{className:'btn',textContent:t,onclick:async()=>{err.textContent='';try{await fn()}catch(e){err.textContent=e.status?e.message:'No contact with the server'}},...o});
+function roomDialog(fresh){const d=el('dialog',{className:'room'}),err=el('p',{className:'err',role:'alert'}),b=(t,fn,o={})=>el('button',{className:'btn',textContent:t,onclick:async()=>{err.textContent='';try{await fn()}catch(e){err.textContent=e.status?e.message:'No contact with the server'}},...o});
   let sure=null;const host=()=>room.host===me?.id;
   roomBox=()=>{const people=users.filter(u=>!u.gone);
-    d.replaceChildren(el('h2',{textContent:'Session'}),el('p',{textContent:'Friends join with the link, or with the code on the login page. No account needed.'}),el('div',{className:'code',textContent:pretty(room.code)}),
+    d.replaceChildren(el('h2',{textContent:fresh?'Your session is ready':'Session'}),el('p',{textContent:'Send this link to your friends. They pick a name and are in, no account needed. They can also type the code on the start page.'}),el('div',{className:'code',textContent:pretty(room.code)}),
       el('div',{className:'group left'},b('Copy invite link',()=>copyText(invite(),'Invite link copied'),{className:'btn primary'}),b('Copy code',()=>copyText(pretty(room.code),'Code copied')),...(host()?[b('New code',()=>manage({renew:true}),{title:'The old link and code stop working. People already here stay'})]:[])),
       el('h3',{textContent:`People: ${people.length} of 6`}),...people.map(u=>el('div',{className:'person'},dot(u.id),u.name+(u.id===me?.id?' (you)':''),el('small',{textContent:(u.id===room.host?'host':'')+(u.here?'':(u.id===room.host?', ':'')+'away')}),
         ...(host()&&u.id!==me.id?sure===u.id?[b('Remove',()=>manage({remove:u.id})),b('Remove with drawings',()=>manage({remove:u.id,wipe:true}))]:[b('Remove…',()=>{sure=u.id;roomBox()})]:[]))),
       ...(host()?[el('label',{className:'chk'},el('input',{type:'checkbox',checked:room.locked,onchange:e=>manage({lock:e.target.checked}).catch(()=>roomBox())}),'Only I can draw')]:[]),
-      el('p',{textContent:'The session and its plans are deleted 24 hours after the last person leaves. '+(me?.team?'Use Copy to team plans to keep one.':'Use Save file to keep a plan.')}),err,
+      el('p',{textContent:(host()?'If you leave, the session stays open and you can go back in. ':'')+'It is deleted 24 hours after the last person leaves. '+(me?.team?'Use Save to my plans to keep a plan.':'Use Save file to keep a plan.')}),err,
       el('div',{className:'group'},...(host()?[sure==='end'?b('Yes, end it for everyone',()=>{leaving=ended=true;return manage({end:true}).then(()=>jump(''),e=>{leaving=ended=false;throw e})}):b('End session…',()=>{sure='end';roomBox()})]:[]),
-        ...(me?.team?[b('Back to team plans',()=>jump(''),{title:'The session goes on. You can return to it'})]:[]),...(host()?[]:[b('Leave',()=>{leaving=ended=true;return manage({leave:true}).then(()=>jump(''),e=>{leaving=ended=false;throw e})})]),b('Close',()=>d.close())))};
+        host()?b('Leave session',()=>jump('')):b('Leave session',()=>{leaving=ended=true;return manage({leave:true}).then(()=>jump(''),e=>{leaving=ended=false;throw e})}),b(fresh?'Start drawing':'Close',()=>d.close())))};
   roomBox();d.onclose=()=>{roomBox=null;d.remove()};document.body.append(d);d.showModal()}
+// Set when a session was just started, so its invite link shows at once after the page has moved into it.
+const FRESH='coh3-tactics-fresh';
 async function startDialog(){let mineNow=[];try{mineNow=(await call('GET','me')).rooms}catch{}
   const d=el('dialog',{className:'room'}),err=el('p',{className:'err',role:'alert'}),code=el('input',{maxLength:12,placeholder:'ABCD-2345','aria-label':'Invite code',autocomplete:'off'}),fail=e=>{err.textContent=e.status?e.message:'No contact with the server'};
-  const start=async p=>{err.textContent='';try{jump('#s='+(await call('POST','rooms',p?{plan:{map:p.map,name:p.name,shapes:p.shapes,steps:stepsOf(p)}}:{})).code)}catch(e){fail(e)}};
-  d.append(el('h2',{textContent:'Play with friends'}),el('p',{textContent:'A session is a shared map for up to 6 people. Friends join with a link or code, without an account. They never see your team plans.'}),
-    ...mineNow.map(x=>el('div',{className:'person'},`${x.host?'Your session':'Session'} ${pretty(x.code)}`,el('small',{textContent:x.people+' here'}),el('button',{className:'btn',textContent:'Go back in',onclick:()=>jump('#s='+x.code)}))),
+  const start=async p=>{err.textContent='';try{const j=await call('POST','rooms',p?{plan:{map:p.map,name:p.name,shapes:p.shapes,steps:stepsOf(p)}}:{});try{sessionStorage.setItem(FRESH,j.id)}catch{}jump('#s='+j.code)}catch(e){fail(e)}};
+  const list=el('div'),show=sure=>list.replaceChildren(...mineNow.map(x=>el('div',{className:'person'},`${x.host?'Your session':'Session'} ${pretty(x.code)}`,el('small',{textContent:x.people?x.people+' here':'nobody here'}),
+    ...(x.host?[el('button',{className:'btn',textContent:sure===x?'Yes, end it':'End…',title:'Deletes the session and its plans for everyone',onclick:async()=>{if(sure!==x)return show(x);err.textContent='';try{await call('POST',`/s/${x.id}/room`,{end:true});mineNow=mineNow.filter(y=>y!==x);show()}catch(e){fail(e)}}})]:[]),
+    el('button',{className:'btn',textContent:'Go back in',onclick:()=>jump('#s='+x.code)}))));show();
+  d.append(el('h2',{textContent:'Play with friends'}),el('p',{textContent:'A session is a shared map for up to 6 people. Friends join with a link, without an account. They see only the session, not your other plans.'}),
+    list,
     el('div',{className:'group left'},...(plan.shapes.length?[el('button',{className:'btn primary',textContent:'Start with a copy of this plan',onclick:()=>start(plan)})]:[]),el('button',{className:'btn'+(plan.shapes.length?'':' primary'),textContent:'Start empty',onclick:()=>start(null)})),
     el('form',{className:'joinrow',onsubmit:async e=>{e.preventDefault();err.textContent='';if(!code.value.trim())return;try{jump('#s='+(await call('POST','join',{code:code.value})).code)}catch(x){fail(x)}}},el('label',{},'Or join with a code ',code),el('button',{className:'btn',textContent:'Join'})),err,
     el('div',{className:'group'},el('button',{className:'btn',textContent:'Close',onclick:()=>d.close()})));
@@ -524,4 +529,5 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});s
     catch(e){if(!e.status)return say('No contact with the server. Reload the page to try again');const w=await call('GET','me').catch(()=>({}));if(!w.me)return login(location.hash);history.replaceState(null,'','/');setTimeout(()=>say(e.message),600)}
   else{const w=await call('GET','me').catch(()=>null);if(w&&!w.me)return w.rooms[0]?jump('#s='+w.rooms[0].code):login(location.hash)}
   loadLocal();await sync(true);if(ended)return;connect();if(room&&!all.some(p=>p.map===db.last&&p.id)){const p=all.find(p=>p.id);if(p)db.last=p.map}
-  if(!await fromLink()&&!map)open(MAPS.find(m=>m.id===db.last)||MAPS.find(m=>m.id==='powderkeg_8p')||MAPS[0])})();
+  if(!await fromLink()&&!map)open(MAPS.find(m=>m.id===db.last)||MAPS.find(m=>m.id==='powderkeg_8p')||MAPS[0]);
+  if(room&&sessionStorage.getItem(FRESH)===room.id){sessionStorage.removeItem(FRESH);roomDialog(true)}})();

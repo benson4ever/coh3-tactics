@@ -149,7 +149,7 @@ function view(q,b){const k='view '+ipOf(q),p=seen(b.token);if((fails.get(k)||0)>
 // Asked before any file is served: people of the team, of a session, and those with a view-only link.
 const guestIn=q=>{const k=guestKey(q);return k?[...rooms.values()].filter(x=>x.members.some(m=>m.k===k&&!m.out&&!m.left)):[]};
 const allowed=q=>!!who(q)||guestIn(q).length>0||!!seen(token(q,VIEW));
-const about=q=>{const u=who(q),mine=u?[...rooms.values()].filter(x=>x.members.some(m=>m.u===u.id&&!m.out&&!m.left)):guestIn(q);return{me:u?open(u):null,rooms:mine.map(x=>({code:x.code,host:!!u&&x.host===u.id,people:x.members.filter(m=>here(x,m.id)).length}))}};
+const about=q=>{const u=who(q),mine=u?[...rooms.values()].filter(x=>x.members.some(m=>m.u===u.id&&!m.out&&!m.left)):guestIn(q);return{me:u?open(u):null,rooms:mine.map(x=>({id:x.id,code:x.code,host:!!u&&x.host===u.id,people:x.members.filter(m=>here(x,m.id)).length}))}};
 
 const mapId=v=>{if(typeof v!=='string'||!/^[a-z0-9_]{1,60}$/.test(v))throw bad(400,'Bad map');return v};
 // Reading and changing plans works the same for the team and in a session.
