@@ -1,0 +1,16 @@
+# Private or live data: never commit
+data/
+team-password.txt
+users.json
+sessions.json
+history.jsonl
+.env*
+*.log
+
+# Local source material, not part of the app
+/updated maps/
+/friends latest plans that needs to be added as standard/
+*.zip
+
+.DS_Store
+node_modules/

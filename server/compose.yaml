@@ -1,0 +1,28 @@
+name: coh3-tactics
+services:
+  web:
+    image: nginx:stable-alpine
+    container_name: coh3-tactics
+    restart: unless-stopped
+    volumes:
+      - ./webapp:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [proxy, default]
+    depends_on: [api]
+  api:
+    image: node:24-alpine
+    container_name: coh3-tactics-api
+    restart: unless-stopped
+    user: "1002:1002"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 200m
+    command: ["node", "/app/server.mjs"]
+    volumes:
+      - ./server:/app:ro
+      - ./data:/data
+      - ./team-password.txt:/run/team-password.txt:ro
+networks:
+  proxy:
+    external: true
