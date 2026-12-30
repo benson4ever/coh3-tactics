@@ -4,6 +4,28 @@ Draw and share tactics on Company of Heroes 3 maps, together and live.
 
 Current version: see [VERSION](VERSION). What changed: see [CHANGELOG.md](CHANGELOG.md).
 
+Try the public version: https://tactics.kama-textiles.com (a small trial, so please keep it to a few people).
+
+## What it does
+
+**Plan together, live.** Up to 6 people draw on the same map and see each other's mouse pointers and pings. Here Bob, Bill, Kurt and Steven plan a 4v4 opening.
+
+![Four players drawing on Powderkeg in one session](docs/screenshots/session.jpg)
+
+**Split a plan into steps.** Earlier steps stay visible, faded.
+
+![A plan with three steps, showing the second](docs/screenshots/steps.jpg)
+
+**Invite friends with a link.** The host can remove people, lock drawing or end the session.
+
+![The invite box, with the four players listed](docs/screenshots/invite.jpg)
+
+**No account needed.** Friends open the link and pick a name. A view-only link shows one plan to anyone, also on a phone.
+
+<img src="docs/screenshots/join.jpg" width="420" alt="Steven picks a name to join"> <img src="docs/screenshots/view-only-phone.jpg" width="260" alt="A view-only plan on a phone">
+
+Also: text, arrows, circles and freehand in the game's player colours, map points with income, copying a plan as a picture for Discord, and saving plans as files.
+
 ## What is where
 
 | Path | What it is |
@@ -50,6 +72,7 @@ public version are in `data/shares/`.
 
 - `node tests/plans.test.mjs`, `node tests/steps.test.mjs`, `node tests/sessions.test.mjs` and `node tests/public.test.mjs` check the server
 - `node tests/dev.mjs` runs the whole site at http://localhost:8438 with made-up people
+- `node tests/screenshots.mjs` makes the pictures above again, with made-up players (needs Google Chrome)
 - `node tests/dev.mjs public` runs the public version at http://localhost:8448
 
 ## Making a new version
