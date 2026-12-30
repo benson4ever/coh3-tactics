@@ -11,3 +11,5 @@ export function client(U){return async(m,p,b,ck,ip='1.1.1.1')=>{const r=await fe
 export async function ear(U,ck,at='events'){const c=new AbortController(),r=await fetch(U+at,{headers:{cookie:ck},signal:c.signal}),o={s:r.status,t:'',stop:()=>c.abort()};(async()=>{try{for await(const b of r.body)o.t+=Buffer.from(b)}catch{}})();return o}
 export function report(){let bad=0,n=0;const ok=(t,c,x)=>{n++;if(!c)bad++;console.log(c?'PASS':'FAIL',t,c?'':JSON.stringify(x)?.slice(0,600))};ok.end=s=>{console.log(bad?`${bad} of ${n} FAILED`:`all ${n} passed`);s.stop();process.exit(bad?1:0)};return ok}
 export const circle=(id,x,o={})=>({type:'circle',c:'#ffffff',c2:'#ffffff',w:4,style:'solid',r:50,pts:[[x,x]],id,...o});
+// The page as the public version gets it: marked as public.
+export function publicWeb(){const d=fs.mkdtempSync(path.join(os.tmpdir(),'coh3-web-'));fs.copyFileSync(root+'webapp/maps.js',d+'/maps.js');fs.writeFileSync(d+'/index.html',fs.readFileSync(root+'webapp/index.html','utf8').replace('<html lang="en">','<html lang="en" class="public">'));return d}

@@ -14,6 +14,7 @@ Current version: see [VERSION](VERSION). What changed: see [CHANGELOG.md](CHANGE
 | `server/standard-plans.json` | Plans everyone starts with |
 | `server/nginx.conf` | Serves the page and keeps it behind the login |
 | `server/compose.yaml` | Runs both parts in Docker |
+| `server/*.public.*` | The same two files for the public version |
 
 ## Running it
 
@@ -26,18 +27,30 @@ folders, not inside `server/`. Two things are needed that are not in this reposi
 Compose expects an existing Docker network named `proxy`, with an HTTPS proxy in front.
 HTTPS is required, because the login cookie is only sent over a secure connection.
 
+## The public version
+
+The same code with `PUBLIC=1`: no login, no team, and plans kept in the visitor's browser.
+Uses `compose.public.yaml` and `nginx.public.conf`, saved as `compose.yaml` and `nginx.conf`.
+Three things differ in what is uploaded:
+
+- `<html lang="en">` in `index.html` becomes `<html lang="en" class="public">`
+- `login.html`, `login-bg.jpg` and `server/standard-plans.json` stay out. The last holds private plans
+- No `team-password.txt` or `users.json` is needed
+
 ## Who sees what
 
 - Team plans: only people in `users.json`, after signing in
 - A session: people who joined with its invite code. They see that session's plans and nothing of the team's
 - A view-only link: anyone who has it sees that one plan, without names
 
-Sessions are in `data/rooms.json` and view-only links in `data/views.json`.
+Sessions are in `data/rooms/` and view-only links in `data/views.json`. Plans shared from the
+public version are in `data/shares/`.
 
 ## Testing
 
-- `node tests/plans.test.mjs`, `node tests/steps.test.mjs` and `node tests/sessions.test.mjs` check the server
+- `node tests/plans.test.mjs`, `node tests/steps.test.mjs`, `node tests/sessions.test.mjs` and `node tests/public.test.mjs` check the server
 - `node tests/dev.mjs` runs the whole site at http://localhost:8438 with made-up people
+- `node tests/dev.mjs public` runs the public version at http://localhost:8448
 
 ## Making a new version
 
@@ -49,4 +62,5 @@ Sessions are in `data/rooms.json` and view-only links in `data/views.json`.
 
 Map details, map pictures and icons came from [COH3 Stats](https://coh3stats.com).
 Company of Heroes 3 and its artwork belong to Relic Entertainment. This is an
-unofficial fan project. Permission to use these in a public version is not settled yet.
+unofficial fan project. COH3 Stats is fine with the
+public version. Relic has not been asked yet.

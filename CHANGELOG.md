@@ -6,6 +6,15 @@ Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 - MINOR (1.1.0): a new feature, everything existing still works
 - MAJOR (2.0.0): a big change, such as the public version
 
+## [2.0.0] - 2026-12-30
+
+- The public version: opens straight on the map, without a login. The same code runs both, set with `PUBLIC=1`
+- Plans are kept in the visitor's own browser
+- Anyone can start a session. Friends only pick a name
+- View-only links from the browser, with a preview in Discord. Deleted after 90 days without a visit
+- About and privacy page, and limits against abuse
+- Each session has its own file on the server
+
 ## [1.3.1] - 2026-12-29
 
 - Starting a session shows the invite link at once

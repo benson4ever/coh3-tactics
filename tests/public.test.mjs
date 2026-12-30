@@ -1,0 +1,32 @@
+// The public version: no login, sessions for anyone, plans shared from the browser. Run: node tests/public.test.mjs
+import fs from 'node:fs';import {boot,client,ear,wait,report,circle,root,START} from './kit.mjs';
+const s=await boot(8455,{PUBLIC:'1',WEB:root+'webapp'}),f=client(s.U),ok=report(),S=s.U.slice(0,-5),text=JSON.stringify;
+let r=await f('GET','me');ok('says it is public',r.s===200&&r.j.public===true&&r.j.me===null);
+for(const[m,p,b]of[['GET','plans'],['GET','events'],['PUT','plans/x1',{map:'steppe_8p',name:'x',shapes:[],rev:0}],['POST','live',{off:true}],['POST','login',{email:'a@example.test',password:START}],['POST','password',{email:'a@example.test',password:START,next:'longpass-1'}],['GET','plans/brix-steppe-8p/history'],['POST','room',{end:true}]])ok(`no team here: ${m} ${p}`,(await f(m,p,b)).s===404);
+ok('no standard plans loaded',!fs.existsSync(s.DATA+'/plans.json'));
+r=await f('POST','rooms',{});ok('the host needs a name',r.s===400&&!r.ck);
+r=await f('POST','rooms',{name:'Mads',plan:{map:'steppe_8p',name:'Mine',shapes:[circle('seed0001',100)]}},null,'5.0.0.1');const H=r.ck,{id,code}=r.j,R=`s/${id}/`;ok('anyone can start a session',r.s===200&&/__Host-coh3-guest/.test(H),r);
+r=await f('GET',R+'plans',null,H);ok('and hosts it',r.j.host===r.j.me.id&&r.j.me.team===false&&r.j.plans[0].shapes[0].by===r.j.me.id,r.j);
+const A=(await f('POST','join',{code,name:'Anna'},null,'5.0.0.2')).ck;ok('a friend joins',(await f('GET',R+'plans',null,A)).s===200);ok('a friend is not the host',(await f('POST',R+'room',{lock:true},A)).s===403&&(await f('POST',R+'room',{lock:true},H)).j.room.locked);
+ok('your list shows which one is yours',(await f('GET','me',null,H)).j.rooms[0].host===true&&(await f('GET','me',null,A)).j.rooms[0].host===false);
+for(let i=0;i<2;i++)await f('POST','rooms',{name:'Mads'},H,'5.0.0.1');ok('three sessions each',(await f('POST','rooms',{name:'Mads'},H,'5.0.0.1')).s===400);
+const many=[];for(let i=0;i<14;i++)many.push((await f('POST','rooms',{name:'x'},null,'6.6.6.6')).s);ok('ten new sessions an hour from one address',many.filter(x=>x===200).length===10&&many.at(-1)===429,many);
+// sharing
+const plan={map:'steppe_8p',name:'<b>"Rush"</b>',steps:[{id:'stepaaaa',name:'One'}],shapes:[circle('aaaa0001',100,{st:'stepaaaa',by:'karl'})]};
+r=await f('POST','share',{plan});const{token,key}=r.j;ok('link made, with a separate key',r.s===200&&token.length===64&&key.length===64&&token!==key,r);
+r=await f('POST','view',{token});const tag=r.j.tag;ok('anyone with it sees the plan, key and names stay hidden',r.j.shapes.length===1&&r.j.steps.length===1&&!r.ck&&!/"key"|"by"/.test(text(r.j))&&!text(r.j).includes(key),r);
+ok('only the key changes it',(await f('POST','share',{token,key:'0'.repeat(64),plan})).s===404&&(await f('POST','share',{token,plan})).s===404&&(await f('POST','share',{token,key:'0'.repeat(64),off:true})).s===404);
+await f('POST','share',{token,key,plan:{...plan,shapes:[...plan.shapes,circle('aaaa0002',200)]}});ok('later changes show',(await f('POST','view',{token,tag})).j.shapes?.length===2);
+for(const t of['../../plans','__proto__',null,'A'.repeat(64),{a:1}])ok('odd link '+text(t).slice(0,20),(await f('POST','view',{token:t})).s===404);
+let html=await(await fetch(S+'/v/'+token,{headers:{host:'x'}})).text();ok('Discord preview: names the plan safely, shows the map',html.includes('&#60;b&#62;')&&!html.includes('<b>"Rush"')&&html.includes('/maps/steppe_8p.webp')&&html.includes('Steppes')&&html.includes('noindex')&&!html.includes(token),html.slice(0,900));
+html=await(await fetch(S+'/v/'+'0'.repeat(64))).text();ok('a dead link still opens the page',html.includes('app.js')&&!html.includes('Rush'));html=await(await fetch(S+'/')).text();ok('the start page has a preview too',html.includes('og:image')&&html.includes('app.js'));
+ok('neither link nor key is on disk',!fs.readdirSync(s.DATA+'/shares').some(n=>n.includes(token)||fs.readFileSync(s.DATA+'/shares/'+n,'utf8').includes(key)));
+await s.restart();ok('links and sessions survive a restart',(await f('POST','view',{token})).s===200&&(await f('GET',R+'plans',null,H)).s===200);
+ok('bad plans refused',(await f('POST','share',{})).s===400&&(await f('POST','share',{plan:{...plan,map:'../x'}})).s===400);
+r=await f('POST','share',{plan:{...plan,shapes:Array.from({length:30},(_,i)=>({...circle('big'+String(i).padStart(5,'0'),1),type:'free',pts:Array.from({length:1500},(_,j)=>[j+.5,j+.5])}))}});ok('huge plans refused',r.s===413,r.s);
+const lots=[];for(let i=0;i<34;i++)lots.push((await f('POST','share',{plan},null,'7.7.7.7')).s);ok('thirty new links an hour from one address',lots.filter(x=>x===200).length===30&&lots.at(-1)===429);
+await f('POST','share',{token,key,off:true});ok('turned off: gone at once',(await f('POST','view',{token})).s===404&&(await f('POST','share',{token,key,plan})).s===404);
+s.stop();
+const t=await boot(8456,{PUBLIC:'1',WEB:root+'webapp',SWEEP:'100'}),g=client(t.U),a=(await g('POST','share',{plan})).j,b=(await g('POST','share',{plan})).j,D=t.DATA+'/shares/';
+const {createHash}=await import('node:crypto'),file=x=>D+createHash('sha256').update(x).digest('hex')+'.json',old=d=>new Date(Date.now()-d*864e5);fs.utimesSync(file(a.token),old(91),old(91));fs.utimesSync(file(b.token),old(89),old(89));await wait(400);
+ok('gone after 90 days unopened, kept before that',(await g('POST','view',{token:a.token})).s===404&&(await g('POST','view',{token:b.token})).s===200);ok('opening it starts the 90 days again',Date.now()-fs.statSync(file(b.token)).mtimeMs<6e4);ok.end(t);

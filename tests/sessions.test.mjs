@@ -41,10 +41,12 @@ await f('POST','plans/secret1/view',{on:false},K);ok('turned off: dead at once',
 for(const t of['__proto__','constructor',null,{a:1}])ok('odd token '+text(t),(await f('POST','view',{token:t})).s===404);
 // restart, end
 r=await f('GET','me',null,K);ok('host finds the way back',r.j.rooms[0].code===code2&&r.j.rooms[0].host,r.j);await s.restart();ok('a session survives a restart',(await f('GET',R+'plans',null,K)).j.plans?.length>=1);
-await wait(2300);const file=fs.readFileSync(s.DATA+'/rooms.json','utf8');ok('no guest cookies in the file',!file.includes(G[1].split('=')[1]));
+await wait(2300);const file=fs.readdirSync(s.DATA+'/rooms').map(n=>fs.readFileSync(s.DATA+'/rooms/'+n,'utf8')).join();ok('no guest cookies in the file',!file.includes(G[1].split('=')[1]));
 const e2=await ear(s.U,K,R+'events');await f('POST',R+'room',{end:true},K);await wait(80);ok('ended for everyone, link too',/"why":"ended"/.test(e2.t)&&(await f('GET',R+'plans',null,K)).s===401&&(await f('POST','view',{token:w})).s===404&&(await f('POST','join',{code:code2},B)).s===404&&(await f('GET','plans',null,K)).j.plans.some(p=>p.id==='secret1'));
 s.stop();await wait(300);
 // 24 hours: age the file and start again
 const t=await boot(8454,{SWEEP:'100'}),g=client(t.U),H=(await g('POST','password',{email:'a@example.test',password:START,next:'longpass-1'})).ck;const ids=[];for(let i=0;i<2;i++)ids.push((await g('POST','rooms',{},H)).j.id);await wait(300);
-const F=t.DATA+'/rooms.json',old=h=>Date.now()-h*36e5;await t.restart(()=>{const x=JSON.parse(fs.readFileSync(F,'utf8'));x[0].made=old(30);x[0].members[0].seen=old(25);x[1].made=old(30);x[1].members[0].seen=old(23);fs.writeFileSync(F,JSON.stringify(x))});await wait(400);
+const old=h=>Date.now()-h*36e5;await t.restart(()=>{const F=t.DATA+'/rooms/',all=ids.map(i=>JSON.parse(fs.readFileSync(F+i+'.json','utf8')));all.forEach((x,i)=>{x.made=old(30);x.members[0].seen=old(i?23:25);fs.rmSync(F+x.id+'.json')});
+  fs.writeFileSync(t.DATA+'/rooms.json',JSON.stringify(all))}); // Also shows that the single file of 1.3.1 is taken over.
+await wait(400);
 r=await g('GET','me',null,H);ok('gone after 24 hours alone, kept before that',r.j.rooms.length===1&&(await g('GET',`s/${ids[1]}/plans`,null,H)).s===200&&(await g('GET',`s/${ids[0]}/plans`,null,H)).s===401,r.j);ok.end(t);

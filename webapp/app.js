@@ -1,5 +1,7 @@
 'use strict';
-const VERSION='1.3.1';
+const VERSION='2.0.0';
+// The public version has no login. Plans live in this browser until they are brought into a session.
+const PUB=document.documentElement.classList.contains('public'),solo=()=>PUB&&!room&&!viewing;
 const $=id=>document.getElementById(id), MAPS=window.MAPS, MODES=['1v1','2v2','3v3','4v4'];
 // Player colours as in the game: our team, then the enemy team. The shades are matched by eye.
 const PALETTE=[['Us',[['#ffd91a','Yellow'],['#3fd02f','Green'],['#2f7bff','Blue'],['#1fe0d0','Turquoise']]],['Enemy',[['#f0261e','Red'],['#ff8a12','Orange'],['#ff6fc4','Pink'],['#a24bff','Purple']]],['',[['#ffffff','White']]]];
@@ -38,7 +40,7 @@ let me=null,users=[];
 // room: the session this page is in, if any. viewing: the token of a view-only link.
 let room=null,viewing=null;
 const ro=()=>!!(viewing||room&&room.locked&&room.host!==me?.id);
-const visible=s=>!opt.hide.includes(s.by||'');
+const visible=s=>solo()||!opt.hide.includes(s.by||'');
 const nameOf=id=>(users.find(u=>u.id===id)?.name||(id?'Someone':me?'Unknown':'You'))+(me&&id===me.id?' (you)':'');
 function stamp(){for(const p of all)if(dirty(p))for(const s of p.shapes){s.id||=uid();if(!s.by&&me)s.by=me.id}}
 // Only your own drawings can be changed. Copies you make are yours.
@@ -49,14 +51,34 @@ const showMe=()=>{opt.hide=opt.hide.filter(h=>h!==(me?me.id:''))};
 function merge(base,own,theirs){const by=a=>new Map(a.map(s=>[s.id,s])),B=by(base),M=by(own),T=by(theirs),j=JSON.stringify,out=[];
   for(const t of theirs){const b=B.get(t.id),m=M.get(t.id);if(!b)out.push(m||t);else if(!m){if(j(t)!==j(b))out.push(t)}else out.push(j(m)!==j(b)?m:t)}
   for(const m of own)if(!T.has(m.id)){const b=B.get(m.id);if(!b||j(m)!==j(b))out.push(m)}return out}
-const keep=()=>{try{sessionStorage.setItem(DRAFTS,JSON.stringify(all.filter(dirty)))}catch{}};
-const draft=(m,name,shapes=[],steps=[])=>{const p={key:uid(),map:m.id,name:name.slice(0,40),shapes,steps:steps.map(s=>({...s}))};all.push(p);return p};
+const keep=()=>{if(solo())return store();try{sessionStorage.setItem(DRAFTS,JSON.stringify(all.filter(dirty)))}catch{}};
+const draft=(m,name,shapes=[],steps=[])=>{const p={key:uid(),map:m.id,name:name.slice(0,40),shapes,steps:steps.map(s=>({...s})),made:Date.now()};all.push(p);return p};
 const mine=m=>all.filter(p=>p.map===m.id);
 function nextName(m){const used=new Set(mine(m).map(p=>p.name));let n=1;while(used.has('Plan '+n))n++;return'Plan '+n}
 // Starred first, then the most recently saved, then drafts.
-const tabs=m=>{const a=mine(m);return[...a.filter(p=>p.id).sort((x,y)=>y.star-x.star||y.updated-x.updated),...a.filter(p=>!p.id)]};
+const tabs=m=>{const a=mine(m);if(solo())return a.sort((x,y)=>!!y.star-!!x.star||x.made-y.made);return[...a.filter(p=>p.id).sort((x,y)=>y.star-x.star||y.updated-x.updated),...a.filter(p=>!p.id)]};
 const dropLegacy=p=>{for(const k in db.maps)db.maps[k]=db.maps[k].filter(q=>q.k!==p.key)};
-function loadLocal(){try{all=JSON.parse(sessionStorage.getItem(DRAFTS))||[]}catch{all=[]}
+/* ---------- plans in this browser (public version) ----------
+   One entry per plan, so two open tabs do not overwrite each other's plans. */
+const STORE='coh3-tactics-plan-',kept=new Map();let full=false;
+const body=p=>({map:p.map,name:p.name,steps:stepsOf(p),shapes:p.shapes}),entry=p=>({key:p.key,star:!!p.star,made:p.made,...body(p),...(p.share?{share:p.share}:{})});
+const known=p=>kept.set(p.key,{t:JSON.stringify(entry(p)),c:JSON.stringify(body(p))});
+function store(){let fresh=false,failed=false;for(const p of all){const old=kept.get(p.key);if(!old&&!dirty(p))continue;if(old&&p.share&&old.c!==JSON.stringify(body(p))){p.share.due=true;reshare(p)}
+    const t=JSON.stringify(entry(p));if(old?.t===t)continue;try{localStorage.setItem(STORE+p.key,t);known(p);fresh||=!old}catch{failed=true}}
+  if(failed&&!full)notice('Your plan could not be saved','The storage of this browser is full or blocked. Use Save file to keep the plan, or delete plans you no longer need.',[['OK',()=>document.querySelector('dialog.notice').remove()]]);full=failed;
+  if(fresh&&map){if(!db.hint){db.hint=true;say('Saved in this browser. Use Save file to keep a copy on your computer');if(!/Firefox/.test(navigator.userAgent))navigator.storage?.persist?.().catch(()=>{})}list()}}
+function unpack(t){try{const d=JSON.parse(t),m=MAPS.find(m=>m.id===d.map);if(!m||typeof d.key!=='string'||!Array.isArray(d.shapes))return null;const st=cleanSteps(d.steps),ids=new Set(st.map(s=>s.id));
+  return{key:d.key,map:m.id,name:String(d.name||'Plan').slice(0,40),star:!!d.star,made:+d.made||0,steps:st,shapes:d.shapes.map(s=>({...clean(s,ids),id:s.id||uid()})),...(typeof d.share?.token==='string'?{share:d.share}:{})}}catch{return null}}
+function loadStore(){all=[];for(const k of Object.keys(localStorage))if(k.startsWith(STORE)){const p=unpack(localStorage.getItem(k));if(p){all.push(p);known(p);if(p.share?.due)reshare(p)}}}
+const forget=p=>{localStorage.removeItem(STORE+p.key);kept.delete(p.key);hist.delete(p);all.splice(all.indexOf(p),1);if(p===plan)pickFirst()};
+// Another tab of this browser changed a plan.
+addEventListener('storage',e=>{if(!solo()||!map||!e.key?.startsWith(STORE))return;let p=all.find(p=>STORE+p.key===e.key);
+  if(e.newValue===null){if(p){if(p===plan){sel=[];drag=null}forget(p)}}else{const n=unpack(e.newValue);if(!n)return;if(p===plan){sel=[];drag=null;wide=null}if(p){delete p.share;Object.assign(p,n);hist.delete(p)}else all.push(p=n);known(p)}bar();list()});
+// A view-only link shows a copy on the server, which follows the plan a moment later.
+const waiting=new Map();function reshare(p,ms=1500){clearTimeout(waiting.get(p));waiting.set(p,setTimeout(async()=>{waiting.delete(p);const s=p.share;if(!s||!all.includes(p))return;const c=JSON.stringify(body(p));
+  try{await call('POST','share',{token:s.token,key:s.key,plan:body(p)});if(p.share===s&&c===JSON.stringify(body(p))){delete s.due;save()}}
+  catch(e){if(e.status===404){delete p.share;save();bar();say(`The view-only link for "${p.name}" no longer exists`)}else if(!e.status||e.status===429||e.status>=500)reshare(p,15000);else say(`The view-only link for "${p.name}" could not be updated: ${e.message}`)}},ms))}
+function loadLocal(){if(solo())return loadStore();try{all=JSON.parse(sessionStorage.getItem(DRAFTS))||[]}catch{all=[]}
   for(const p of all)if(p.id&&JSON.parse(p.base).some(s=>!s.id)){delete p.id;delete p.base;p.std=p.star=false;p.key=uid();p.name=(p.name+' (mine)').slice(0,40)}
   for(const p of all)if(!p.id)p.shapes=copies(p.shapes);
   // Plans from before sharing existed were kept in this browser: show them as drafts until saved or discarded.
@@ -77,7 +99,7 @@ let leaving=false;function toLogin(){if(leaving)return;leaving=true;save();locat
 // Another space, or back to the team: start the page afresh there.
 function jump(hash){leaving=true;save();history.replaceState(null,'','/'+hash);location.reload()}
 const leave=p=>{if(dirty(p)){p.shapes=copies(p.shapes);hist.delete(p);if(p===plan){sel=[];drag=null}delete p.id;delete p.base;p.std=p.star=false}else{all.splice(all.indexOf(p),1);if(p===plan)plan=null}};
-async function sync(first){if(drag||busy||viewing||leaving)return;let l;try{const j=await api('GET');if(!j)return;l=j.plans;if(!Array.isArray(l))throw 0;if(drag||busy)return;users=j.users||[];setMe(j.me);if(room)setRoom(j)}catch{if(first)say('Shared plans could not be loaded');return}
+async function sync(first){if(solo()||drag||busy||viewing||leaving)return;let l;try{const j=await api('GET');if(!j)return;l=j.plans;if(!Array.isArray(l))throw 0;if(drag||busy)return;users=j.users||[];setMe(j.me);if(room)setRoom(j)}catch{if(first)say('Shared plans could not be loaded');return}
   const ids=new Set(l.map(s=>s.id));for(const s of l)take(s,all.find(p=>p.id===s.id));
   for(const p of all.filter(p=>p.id&&!ids.has(p.id)))leave(p);
   if(map){if(!plan)pickFirst();save();bar();list()}}
@@ -115,7 +137,7 @@ $('user').onclick=async()=>{if(!me)return toLogin();const n=all.filter(p=>!p.id&
 let busy=false;
 async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){say(e.status?e.message:'No contact with the server. Nothing was changed')}busy=false;save();ui();list();drain()}
 const pickFirst=()=>{const t=tabs(map);if(!t.some(p=>!p.id)){const p=draft(map,nextName(map));p.auto=true;t.push(p)}plan=t[0];sel=[]};
-const savePlan=()=>run(async()=>{const p=plan;if(!dirty(p))return;stamp();
+const savePlan=()=>solo()?say(full?'Could not save: browser storage is full or blocked':'Your plans save themselves in this browser. Save file keeps a copy on your computer'):run(async()=>{const p=plan;if(!dirty(p))return;stamp();
   if(!p.id&&!room){const n=await ask({title:'Save plan for everyone',text:'Name',value:p.name,ok:'Save'});if(!n)return;p.name=n.trim().slice(0,40)||p.name}
   if(await push(p))say(room?'Saved for this session':'Saved for everyone. Changes to it are now shared live')});
 async function push(p){for(let n=0;n<6;n++){const sent=JSON.stringify(p.shapes);
@@ -123,7 +145,7 @@ async function push(p){for(let n=0;n<6;n++){const sent=JSON.stringify(p.shapes);
     catch(e){if(e.status===409){if(!p.id){p.id=e.plan.id;p.base='[]';p.rev=0}take(e.plan,p)} // Someone saved in the meantime: merge and try again.
       else if(e.status===410){p.shapes=copies(p.shapes);hist.delete(p);if(p===plan){sel=[];drag=null}delete p.id;delete p.base;p.std=p.star=false;say('This plan was deleted by someone else. Yours is now a draft');return false}else throw e}}
   return false}
-const star=async p=>{if(busy)return;
+const star=async p=>{if(busy)return;if(solo()){if(!dirty(p)&&!kept.has(p.key))return say('Draw something first, then you can star it');p.star=!p.star;save();return bar()}
   if(!p.id){if(!p.shapes.length)return say('Draw something first, then you can star it');plan=p;sel=[];ui();await savePlan();if(!p.id)return}
   await run(async()=>{const j=await api('PATCH',p.id,{star:!p.star});if(j){p.star=j.plan.star;say(p.star?'Starred for everyone':'Star removed')}})};
 // The tabs are rebuilt on every click, so a double-click is recognised here rather than by the browser.
@@ -133,7 +155,10 @@ const rename=async()=>{const p=plan,n=await ask({title:'Rename plan',text:'Name'
   if(p.id)run(async()=>{const j=await api('PATCH',p.id,{name});if(j)p.name=j.plan.name});else{p.name=name;save();ui()}};
 async function discard(){const p=plan;if(!await ask({title:p.id?'Discard your changes?':'Discard this draft?',text:p.id?'The plan goes back to the saved version.':`"${p.name}" has not been saved and will be gone.`,type:null,ok:'Discard'}))return;
   sel=[];hist.delete(p);if(p.id){p.shapes=JSON.parse(p.base)}else{dropLegacy(p);all.splice(all.indexOf(p),1);pickFirst()}save();ui();list();sync()}
-async function removePlan(){const p=plan;if(!await ask({title:'Delete this plan for everyone?',text:`"${p.name}" will be removed from the shared list.`,type:null,ok:'Delete'}))return;
+async function removePlan(){const p=plan;if(solo()){if(!await ask({title:'Delete this plan?',text:`"${p.name}" is only kept in this browser, so it cannot be brought back.${p.share?' Its view-only link stops working too.':''}`,type:null,ok:'Delete'})||!all.includes(p))return;
+    if(p.share)try{await call('POST','share',{token:p.share.token,key:p.share.key,off:true})}catch(e){if(e.status!==404)return say('Not deleted, because the view-only link could not be turned off. Try again in a moment')}
+    sel=[];drag=null;forget(p);save();ui();list();return say('Plan deleted')}
+  if(!await ask({title:'Delete this plan for everyone?',text:`"${p.name}" will be removed from the shared list.`,type:null,ok:'Delete'}))return;
   run(async()=>{const j=await api('DELETE',p.id);if(j){all.splice(all.indexOf(p),1);pickFirst();say('Plan deleted')}})}
 function ask({title,text,value='',type='text',ok,max=40}){return new Promise(done=>{const inp=type&&el('input',{type,value,maxLength:type==='text'?max:200,'aria-label':text});
   const d=el('dialog',{},el('form',{method:'dialog'},el('h2',{textContent:title}),el('p',{textContent:text}),...(inp?[inp]:[]),el('div',{className:'group'},el('button',{className:'btn',type:'button',textContent:'Cancel',onclick:()=>d.close()}),el('button',{className:'btn primary',textContent:ok,value:'ok'}))));
@@ -314,7 +339,7 @@ function point(){if(!me||pointT||inFlight)return;const want=()=>opt.live&&mouse&
   pointT=setTimeout(async()=>{pointT=0;const w=want(),j=JSON.stringify(w);if(j===lastSent)return;inFlight=true;sentAt=performance.now();lastSent=j;try{alone=!(await call('POST','live',w)).n}catch{alone=true}inFlight=false;point()},Math.max(0,(alone?3000:70)-(performance.now()-sentAt)))}
 cv.addEventListener('pointermove',e=>{mouse=toMap(pos(e));point()});cv.addEventListener('pointerleave',()=>{mouse=null;point()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){mouse=null;point()}});
-async function ping(p){if(!me)return;pings.push({by:me.id,plan,x:p[0],y:p[1],t:performance.now()});paintLive();
+async function ping(p){if(solo()){pings.push({by:null,plan,x:p[0],y:p[1],t:performance.now()});paintLive();return say('In a session your friends see your pings')}if(!me)return;pings.push({by:me.id,plan,x:p[0],y:p[1],t:performance.now()});paintLive();
   if(!plan.id)return say(room?'Only you see this ping. Draw something first, then others can see this plan':'Only you see this ping. Save the plan first, then others can see it');
   try{if(!(await call('POST','live',{plan:plan.id,x:p[0],y:p[1],ping:true})).n)say('Nobody else is here to see the ping right now')}catch(e){say(e.status?e.message:'No contact with the server')}}
 function hear(m){if('where'in m){if(m.where)places.set(m.by,m.where);else places.delete(m.by);if(map&&plan)people();if(!m.off)return}if(m.off){mates.delete(m.by);return paintLive()}const p=all.find(p=>p.id===m.plan),now=performance.now();if(!p)return;
@@ -331,7 +356,7 @@ function liveFrame(){const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHei
   for(const[id,m]of mates){if(now-m.t>60000){mates.delete(id);continue}if(m.plan!==plan||!opt.live)continue;m.x+=(m.tx-m.x)*.35;m.y+=(m.ty-m.y)*.35;if(Math.hypot(m.tx-m.x,m.ty-m.y)>.3)more=true;
     const c=hue(id),[x,y]=at(m.x,m.y);if(x<0||y<0||x>w||y>h)continue;lx.save();lx.translate(x,y);lx.beginPath();for(const[a,b]of[[0,0],[0,18],[4.6,13.8],[8,21],[11.4,19.4],[8.1,12.4],[14,12]])lx.lineTo(a,b);lx.closePath();lx.lineJoin='round';lx.lineWidth=3;lx.strokeStyle='#111';lx.stroke();lx.fillStyle=c;lx.fill();lx.restore();tag(who(id),x+13,y+20,c,w)}
   if(more)paintLive()}
-const who=id=>users.find(u=>u.id===id)?.name||'Someone';
+const who=id=>users.find(u=>u.id===id)?.name||(id?'Someone':'You');
 setInterval(()=>{if(mates.size)paintLive()},5000);
 
 // Which map everyone has open. Told to the others when it changes, and when this tab is brought to the front.
@@ -369,7 +394,7 @@ function swatches(box,cur,fn){
     el('span',{className:'team'},...opt.custom.map(c=>sw(c,'Your colour '+c)),el('label',{className:'pick',title:'Pick any colour'},pick,'Pick colour')))}
 // The side panel is hidden on narrow windows; the list then sits on the map.
 const peopleBox=el('div',{id:'people'}),narrow=matchMedia('(max-width:1050px)');narrow.onchange=()=>map&&people();
-function people(){const box=peopleBox,home=narrow.matches?$('stage'):$('peopleHere');if(!home)return;if(box.parentNode!==home)home.append(box);const n=new Map(me?[[me.id,0]]:[]);for(const s of plan.shapes)n.set(s.by||'',(n.get(s.by||'')||0)+1);for(const id of [...places.keys(),...users.filter(u=>u.here).map(u=>u.id)])if(!n.has(id))n.set(id,0);
+function people(){const box=peopleBox;if(solo())return box.remove();const home=narrow.matches?$('stage'):$('peopleHere');if(!home)return;if(box.parentNode!==home)home.append(box);const n=new Map(me?[[me.id,0]]:[]);for(const s of plan.shapes)n.set(s.by||'',(n.get(s.by||'')||0)+1);for(const id of [...places.keys(),...users.filter(u=>u.here).map(u=>u.id)])if(!n.has(id))n.set(id,0);
   box.replaceChildren(el('h3',{textContent:'Added by'}),...[...n].flatMap(([id,c])=>[el('label',{className:'chk'},el('input',{type:'checkbox',checked:!opt.hide.includes(id),onchange:e=>{opt.hide=opt.hide.filter(h=>h!==id);if(!e.target.checked)opt.hide.push(id);sel=sel.filter(visible);save();ui()}}),...(id?[dot(id)]:[]),nameOf(id),el('small',{textContent:c})),...placeOf(id)]),
     ...(n.size?[]:[el('p',{textContent:'Nothing drawn yet.'})]),...(sel.length>1?[el('p',{textContent:`${sel.length} drawings marked`})]:sel.length?[el('p',{textContent:'Selected: added by '+nameOf(sel[0].by||'')+(own(sel[0])?'':'. Only they can change it.')})]:[]))}
 function ui(){
@@ -383,14 +408,15 @@ const clears=s=>own(s)&&(!cur()||s.st===cur());
 function bar(){where();if(vers&&vers.p!==plan)closeVersions();else if(vers)showVersions();const h=H();$('undo').disabled=!h.u.length||ro();$('redo').disabled=!h.r.length||ro();$('del').disabled=!sel.some(own);const c=cur();$('clear').disabled=!plan.shapes.some(clears);$('clear').title=c?'Remove everything you added to this step':'Remove everything you added to this plan';people();stepBar();
   const b=(t,fn,o={})=>el('button',{className:'btn',textContent:t,onclick:fn,...o}),d=dirty(plan),ts=tabs(map);
   const scroll=$('plans').querySelector('.tabs')?.scrollLeft||0;
-  const lock=ro();$('plans').replaceChildren(el('div',{className:'tabs'},...ts.map(p=>el('div',{className:'tab'+(p===plan?' on':'')+(p.id?'':' draft')},
+  const lock=ro();$('plans').replaceChildren(el('div',{className:'tabs'},...ts.map(p=>el('div',{className:'tab'+(p===plan?' on':'')+(p.id||solo()?'':' draft')},
       el('button',{className:'star'+(p.star?' on':''),textContent:p.star?'★':'☆',title:p.star?'Remove star':'Star: keep this plan first','aria-label':(p.star?'Remove star from ':'Star ')+p.name,'aria-pressed':!!p.star,disabled:busy||lock,onclick:()=>star(p)}),
-      el('button',{className:'name',title:(p.id?(dirty(p)?'Has changes that are not saved':'Saved for everyone'+(p.savedBy?', last by '+nameOf(p.savedBy):'')):'Draft, not saved')+'. Double-click to rename','aria-pressed':p===plan,onclick:()=>tap(p)},p.name+(dirty(p)?' •':'')))),
+      el('button',{className:'name',title:(solo()?'Saved in this browser':p.id?(dirty(p)?'Has changes that are not saved':'Saved for everyone'+(p.savedBy?', last by '+nameOf(p.savedBy):'')):'Draft, not saved')+'. Double-click to rename','aria-pressed':p===plan,onclick:()=>tap(p)},p.name+(!solo()&&dirty(p)?' •':'')))),
     ...(lock?[]:[b('+ New plan',()=>{plan=draft(map,nextName(map));sel=[];save();ui()})])),
     lock?el('div',{className:'group'},el('span',{className:'note',textContent:'The host has locked drawing'}),...keepers(b)):el('div',{className:'group'},...keepers(b),b('Rename',rename),...(stepsOf(plan).length?[]:[b('Add steps',addStep,{title:'Split this plan into steps, shown one at a time',disabled:busy})]),b('Duplicate',()=>{plan=draft(map,plan.name+' copy',copies(JSON.parse(snap())),plan.steps);sel=[];save();ui()},{title:'Make your own copy, which you can change freely'}),
       ...(plan.id&&!room?[b('Older versions',()=>vers?(closeVersions(),bar()):openVersions(),{'aria-pressed':!!vers,title:'Look at how this plan was before, and bring it back'})]:[]),
-      ...(d&&!(plan.id&&me)?[b('Discard',discard)]:[]),...(plan.id&&!plan.std&&plan.shapes.every(own)?[b('Delete plan',removePlan,{disabled:busy})]:[]),b(plan.id&&(!d||me)?'Saved':'Save',savePlan,{disabled:!d||busy,className:'btn primary',hidden:!!room,title:plan.id&&me?'Changes to shared plans are saved and shown to everyone at once':'Save for everyone (Ctrl+S)'})));
-  $('vlink').disabled=!plan.id;$('plans').querySelector('.tabs').scrollLeft=scroll;
+      ...(solo()?[b('Delete plan',removePlan,{disabled:!d&&!kept.has(plan.key)&&ts.length<2}),el('span',{className:'note',textContent:full?'Not saved':'Saved in this browser'})]:[]),
+      ...(!solo()&&d&&!(plan.id&&me)?[b('Discard',discard)]:[]),...(plan.id&&!plan.std&&plan.shapes.every(own)?[b('Delete plan',removePlan,{disabled:busy})]:[]),b(plan.id&&(!d||me)?'Saved':'Save',savePlan,{disabled:!d||busy,className:'btn primary',hidden:!!room||PUB,title:plan.id&&me?'Changes to shared plans are saved and shown to everyone at once':'Save for everyone (Ctrl+S)'})));
+  $('vlink').disabled=solo()?!d:!plan.id;$('plans').querySelector('.tabs').scrollLeft=scroll;
   draw()}
 $('width').oninput=e=>{opt.width=+e.target.value;const a=sel.filter(own);if(a.length){wide||=snap();for(const s of a)s.w=opt.width;draw()}};
 // A slider moved away and back again gives no change event, so letting go counts too.
@@ -401,7 +427,7 @@ $('menu').onclick=()=>$('picker').classList.toggle('open');$('search').oninput=l
 function list(){const q=$('search').value.trim().toLowerCase();
   seg($('modes'),MODES.map(m=>[m,m]),q?null:opt.mode,m=>{opt.mode=m;$('search').value='';save();list()});
   const ms=MAPS.filter(m=>q?m.name.toLowerCase().includes(q):m.mode===opt.mode);
-  $('list').replaceChildren(...ms.map(m=>{const n=mine(m).filter(p=>p.id).length;
+  $('list').replaceChildren(...ms.map(m=>{const n=mine(m).filter(p=>solo()?kept.has(p.key):p.id).length;
     return el('button',{className:'map','aria-current':m===map,onclick:()=>{open(m);$('picker').classList.remove('open')}},el('img',{src:`maps/${m.id}.webp`,alt:'',loading:'lazy',className:m.rot?'rot':''}),el('span',{},m.name,el('small',{textContent:m.mode+(n?` · ${n} plan${n>1?'s':''}`:'')})))}));
   if(!ms.length)$('list').textContent='No maps match.'}
 // The cheat sheet at the bottom of the side panel. Words are keys; + and "or" are joined as text.
@@ -416,9 +442,10 @@ function info(){const m=map,cnt=k=>m.points.filter(p=>p.k===k).length,inc={fuel:
   for(const k in KINDS)out.push(el('div',{className:'row'},el('img',{src:`icons/${k}.webp`,alt:''}),KINDS[k],el('b',{textContent:cnt(k)}),el('small',{textContent:inc[k]?'+'+tidy(inc[k]):''})));
   if(m.games){const a=m.axis*100;const i=el('i');i.style.width=a+'%';out.push(el('h3',{textContent:'Win rate'}),el('div',{className:'row'},`Axis ${a.toFixed(1)}%`,el('b',{textContent:`Allies ${(100-a).toFixed(1)}%`})),el('div',{className:'bar'},i),el('p',{textContent:`${m.games.toLocaleString('en')} games this patch, as of 28 Dec 2026`}))}
   out.push(el('div',{id:'peopleHere'}),el('h3',{textContent:'Show on map'}));
-  for(const[k,n]of[['icons','Points and starts'],['values','Income values'],['sectors','Sector borders'],...(viewing?[]:[['live','Live mouse pointers']])])out.push(el('label',{className:'chk'},el('input',{type:'checkbox',checked:opt[k],onchange:e=>{opt[k]=e.target.checked;save();if(k==='live')point();draw()}}),n));
-  if(!viewing)out.push(el('h3',{textContent:'Shortcuts'}),el('dl',{id:'keys'},...KEYS.flatMap(([k,d])=>[el('dt',{},...k.split(' ').map(x=>x==='+'||x==='or'?` ${x} `:el('kbd',{textContent:x}))),el('dd',{textContent:d})])));
+  for(const[k,n]of[['icons','Points and starts'],['values','Income values'],['sectors','Sector borders'],...(viewing||solo()?[]:[['live','Live mouse pointers']])])out.push(el('label',{className:'chk'},el('input',{type:'checkbox',checked:opt[k],onchange:e=>{opt[k]=e.target.checked;save();if(k==='live')point();draw()}}),n));
+  if(!viewing)out.push(el('h3',{textContent:'Shortcuts'}),el('dl',{id:'keys'},...KEYS.filter(k=>!PUB||k[1]!=='Save new plan').flatMap(([k,d])=>[el('dt',{},...k.split(' ').map(x=>x==='+'||x==='or'?` ${x} `:el('kbd',{textContent:x}))),el('dd',{textContent:d})])));
   out.push(el('p',{style:'margin-top:20px',textContent:'Version '+VERSION}),el('p',{},'Map data from ',el('a',{href:`https://coh3stats.com/explorer/maps/${m.id}`,target:'_blank',rel:'noopener',textContent:'COH3 Stats'}),'. Fan project, not affiliated with Relic Entertainment.'));
+  if(PUB)out.push(el('p',{},...(viewing?[el('a',{href:'/',textContent:'Draw your own plans'}),' · ']:[]),el('a',{href:'/about.html',target:'_blank',textContent:'About and privacy'})));
   $('info').replaceChildren(...out)}
 function open(m){map=m;opt.mode=m.mode;sel=[];drag=null;pickFirst();
   const i=new Image();i.onload=()=>{if(map===m)draw()};i.onerror=()=>say('The map picture could not be loaded');i.src=`maps/${m.id}.webp`;img=i;
@@ -437,7 +464,7 @@ $('fsave').onclick=()=>{if(!plan.shapes.length)return say('Draw something first,
 $('fopen').onclick=()=>{const i=el('input',{type:'file',accept:'.json,application/json',onchange:()=>i.files[0]&&openFile(i.files[0])});i.click()};
 async function openFile(f){let d,m,a,st;try{if(f.size>3e6)throw 0;d=JSON.parse(await f.text());m=MAPS.find(m=>m.id===d.map);if(d.app!=='coh3-tactics'||!m||!Array.isArray(d.shapes))throw 0;if(d.v!==1)return say('That file is from a newer version of the app');st=cleanSteps(d.steps);const ids=new Set(st.map(s=>s.id));a=d.shapes.slice(0,500).map(s=>clean(s,ids))}
   catch{return say('That is not a plan file from this app, or it is damaged')}
-  open(m);plan=draft(m,String(d.name||'Opened plan').trim()||'Opened plan',a,st);sel=[];save();ui();say('Plan opened as your own copy. Press Save to share it')}
+  open(m);plan=draft(m,String(d.name||'Opened plan').trim()||'Opened plan',a,st);sel=[];save();ui();say(PUB?'Plan opened as your own copy':'Plan opened as your own copy. Press Save to share it')}
 
 /* ---------- export and sharing ---------- */
 async function picture(){await Promise.all([img,...Object.values(icons)].map(i=>i.decode().catch(()=>{})));
@@ -459,20 +486,25 @@ async function decode(t){const z=Uint8Array.from(atob(t.replace(/-/g,'+').replac
 const look=a=>JSON.stringify(a.map(s=>[s.type,s.c,s.style==='two'?s.c2:0,Math.round(s.w),s.style,Math.round(s.r||0),s.pts.flat().map(Math.round),s.txt||0,s.st||0]));
 /* ---------- view-only links ---------- */
 const copyText=async(t,ok)=>{try{await navigator.clipboard.writeText(t);say(ok)}catch{prompt('Copy this',t)}};
-$('vlink').onclick=async()=>{const p=plan;if(!p.id)return;const ask1=on=>call('POST',`plans/${p.id}/view`,on===undefined?{}:{on});let t;
+// In the public version the page behind the link is made by the server, so Discord can show which plan it is.
+const viewUrl=t=>location.origin+(PUB?'/v/':'/#v=')+t;
+async function shareLocal(p,on){const s=p.share;if(on===undefined)return{token:s?.token};
+  if(on){const j=await call('POST','share',{plan:body(p)});p.share={token:j.token,key:j.key};save();reshare(p);return j}
+  if(s)try{await call('POST','share',{token:s.token,key:s.key,off:true})}catch(e){if(e.status!==404)throw e}delete p.share;save();return{}}
+$('vlink').onclick=async()=>{const p=plan,here=solo();if(here?!dirty(p):!p.id)return;const ask1=on=>here?shareLocal(p,on):call('POST',`plans/${p.id}/view`,on===undefined?{}:{on});let t;
   try{t=(await ask1()).token}catch(e){return say(e.status?e.message:'No contact with the server')}
   const d=el('dialog'),err=el('p',{className:'err',role:'alert'}),go=async on=>{err.textContent='';try{t=(await ask1(on)).token;show()}catch(e){err.textContent=e.status?e.message:'No contact with the server'}},b=(x,fn,c='')=>el('button',{className:'btn '+c,textContent:x,onclick:fn});
-  const show=()=>d.replaceChildren(el('h2',{textContent:'View-only link'}),el('p',{textContent:t?`Anyone with this link can see "${p.name}", also when it changes, without logging in. They cannot change it, and they see no other plans or names.`:`Make a link that shows "${p.name}" to people without a login. They can look but not change anything, and they see later changes too.`}),err,
-    el('div',{className:'group'},b('Close',()=>d.close()),...(t?[b('Turn link off',()=>go(false)),b('Copy link',()=>{d.close();copyText(location.origin+'/#v='+t,'View-only link copied')},'primary')]:[b('Make link',()=>go(true),'primary')])));
+  const show=()=>d.replaceChildren(el('h2',{textContent:'View-only link'}),el('p',{textContent:t?`Anyone with this link can see "${p.name}", also when it changes${PUB?'':', without logging in'}. They cannot change it, and they see no other plans or names.`:`Make a link that shows "${p.name}" to ${PUB?'others':'people without a login'}. They can look but not change anything, and they see later changes too.`}),...(here?[el('p',{textContent:'A copy of the plan is kept on the server for this. It is deleted when you turn the link off, or when nobody has opened it for 90 days.'})]:[]),err,
+    el('div',{className:'group'},b('Close',()=>d.close()),...(t?[b('Turn link off',()=>go(false)),b('Copy link',()=>{d.close();copyText(viewUrl(t),'View-only link copied')},'primary')]:[b('Make link',()=>go(true),'primary')])));
   show();d.onclose=()=>d.remove();document.body.append(d);d.showModal()};
 // The page behind such a link: one plan, looked up again every few seconds.
 async function startView(token){viewing=token;leaving=true;document.body.classList.add('view');opt.tool='select';let tag='',lost=false;
-  const look1=async()=>{if(lost)return;let j;try{j=await call('POST','view',{token,tag})}catch(e){if(e.status===404){lost=true;notice('This link no longer works','It was turned off, or the plan was deleted.',[['Close',()=>location.replace('/')]])}return}
+  const look1=async()=>{if(lost)return;let j;try{j=await call('POST','view',{token,tag})}catch(e){if(e.status===404){lost=true;notice('This link no longer works',PUB?'It was turned off, the plan was deleted, or nobody had opened it for 90 days.':'It was turned off, or the plan was deleted.',[['Close',()=>location.replace('/')]])}return}
     if(j.same)return;tag=j.tag;const m=MAPS.find(m=>m.id===j.map);if(!m)return;const v={name:j.name,shapes:j.shapes,steps:j.steps,base:JSON.stringify(j.shapes)};
     if(plan)Object.assign(plan,v);else{all=[{key:'view',id:'view',map:m.id,updated:0,...v}];open(m)}
     document.querySelector('h1').textContent=j.name;document.title=`${j.name} – ${m.name}`;bar()};
   await look1();setInterval(()=>{if(!document.hidden)look1()},5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)look1()})}
-function notice(title,text,buttons){const d=el('dialog',{},el('h2',{textContent:title}),el('p',{textContent:text}),el('div',{className:'group'},...buttons.map(([t,fn],i)=>el('button',{className:'btn'+(i===buttons.length-1?' primary':''),textContent:t,onclick:fn}))));d.oncancel=e=>e.preventDefault();document.body.append(d);d.showModal()}
+function notice(title,text,buttons){const d=el('dialog',{className:'notice'},el('h2',{textContent:title}),el('p',{textContent:text}),el('div',{className:'group'},...buttons.map(([t,fn],i)=>el('button',{className:'btn'+(i===buttons.length-1?' primary':''),textContent:t,onclick:fn}))));d.oncancel=e=>e.preventDefault();document.body.append(d);d.showModal()}
 
 /* ---------- sessions ----------
    In a session this same page shows the session's own plans instead of the team's. */
@@ -483,51 +515,57 @@ function setRoom(j){if(!room||!j.code)return;const was=ro();if(j.code!==room.cod
   if(was!==ro()){sel=[];cancelDrag();say(ro()?'The host has locked drawing':'You can draw again');autosave()}if(map&&plan)bar();if(roomBox)roomBox()}
 let roomSeen=false,roomBox=null,ended=false;
 const manage=async b=>{const j=await call('POST','room',b);if(j.room)setRoom(j.room)};
-const keepers=b=>room&&me?.team?[b('Save to my plans',async()=>{const p=plan;if(!p.shapes.length)return say('Draw something first');try{await call('PUT','/plans/'+uid(),{map:p.map,name:p.name,shapes:copies(p.shapes),steps:stepsOf(p),rev:0});say('Saved. You find it with your own plans when you leave the session')}catch(e){say(e.status?e.message:'No contact with the server')}},{title:'Keep a copy of this plan with your own plans'})]:[];
+// Keeps a copy of a session's plan with my own: in this browser, or on the server for people with a login.
+const pocket=p=>{const o={key:uid(),star:false,made:Date.now(),...body(p),shapes:copies(p.shapes)};localStorage.setItem(STORE+o.key,JSON.stringify(o))};
+const keepers=b=>room&&(PUB||me?.team)?[b('Save to my plans',async()=>{const p=plan;if(!p.shapes.length)return say('Draw something first');if(PUB){try{pocket(p);say('Saved in this browser. You find it with your own plans when you leave the session')}catch{say('Browser storage is full or blocked. Use Save file instead')}return}try{await call('PUT','/plans/'+uid(),{map:p.map,name:p.name,shapes:copies(p.shapes),steps:stepsOf(p),rev:0});say('Saved. You find it with your own plans when you leave the session')}catch(e){say(e.status?e.message:'No contact with the server')}},{title:'Keep a copy of this plan with your own plans'})]:[];
 function over(why){if(ended)return;ended=leaving=true;document.querySelectorAll('dialog').forEach(d=>d.close());const some=plan&&plan.shapes.length;
-  notice(why==='removed'?'You were removed from the session':'This session has ended',some?`You can still save "${plan.name}" as a file.`:'Thanks for joining.',[...(some?[['Save as file',()=>$('fsave').click()]]:[]),['Close',()=>location.replace('/')]])}
+  notice(why==='removed'?'You were removed from the session':'This session has ended',some?`You can still save "${plan.name}"${PUB?'':' as a file'}.`:'Thanks for joining.',[...(some?[['Save as file',()=>$('fsave').click()]]:[]),...(some&&PUB?[['Save to my plans',e=>{try{pocket(plan);e.target.disabled=true;e.target.textContent='Saved'}catch{e.target.textContent='Storage is full'}}]]:[]),['Close',()=>location.replace('/')]])}
 function roomDialog(fresh){const d=el('dialog',{className:'room'}),err=el('p',{className:'err',role:'alert'}),b=(t,fn,o={})=>el('button',{className:'btn',textContent:t,onclick:async()=>{err.textContent='';try{await fn()}catch(e){err.textContent=e.status?e.message:'No contact with the server'}},...o});
   let sure=null;const host=()=>room.host===me?.id;
   roomBox=()=>{const people=users.filter(u=>!u.gone);
-    d.replaceChildren(el('h2',{textContent:fresh?'Your session is ready':'Session'}),el('p',{textContent:'Send this link to your friends. They pick a name and are in, no account needed. They can also type the code on the start page.'}),el('div',{className:'code',textContent:pretty(room.code)}),
+    d.replaceChildren(el('h2',{textContent:fresh?'Your session is ready':'Session'}),el('p',{textContent:'Send this link to your friends. They pick a name and are in, no account needed. They can also '+(PUB?'press Session and type the code.':'type the code on the start page.')}),el('div',{className:'code',textContent:pretty(room.code)}),
       el('div',{className:'group left'},b('Copy invite link',()=>copyText(invite(),'Invite link copied'),{className:'btn primary'}),b('Copy code',()=>copyText(pretty(room.code),'Code copied')),...(host()?[b('New code',()=>manage({renew:true}),{title:'The old link and code stop working. People already here stay'})]:[])),
       el('h3',{textContent:`People: ${people.length} of 6`}),...people.map(u=>el('div',{className:'person'},dot(u.id),u.name+(u.id===me?.id?' (you)':''),el('small',{textContent:(u.id===room.host?'host':'')+(u.here?'':(u.id===room.host?', ':'')+'away')}),
         ...(host()&&u.id!==me.id?sure===u.id?[b('Remove',()=>manage({remove:u.id})),b('Remove with drawings',()=>manage({remove:u.id,wipe:true}))]:[b('Remove…',()=>{sure=u.id;roomBox()})]:[]))),
       ...(host()?[el('label',{className:'chk'},el('input',{type:'checkbox',checked:room.locked,onchange:e=>manage({lock:e.target.checked}).catch(()=>roomBox())}),'Only I can draw')]:[]),
-      el('p',{textContent:(host()?'If you leave, the session stays open and you can go back in. ':'')+'It is deleted 24 hours after the last person leaves. '+(me?.team?'Use Save to my plans to keep a plan.':'Use Save file to keep a plan.')}),err,
+      el('p',{textContent:(host()?'If you leave, the session stays open and you can go back in. ':'')+'It is deleted 24 hours after the last person leaves. '+(PUB||me?.team?'Use Save to my plans to keep a plan.':'Use Save file to keep a plan.')}),err,
       el('div',{className:'group'},...(host()?[sure==='end'?b('Yes, end it for everyone',()=>{leaving=ended=true;return manage({end:true}).then(()=>jump(''),e=>{leaving=ended=false;throw e})}):b('End session…',()=>{sure='end';roomBox()})]:[]),
         host()?b('Leave session',()=>jump('')):b('Leave session',()=>{leaving=ended=true;return manage({leave:true}).then(()=>jump(''),e=>{leaving=ended=false;throw e})}),b(fresh?'Start drawing':'Close',()=>d.close())))};
   roomBox();d.onclose=()=>{roomBox=null;d.remove()};document.body.append(d);d.showModal()}
 // Set when a session was just started, so its invite link shows at once after the page has moved into it.
 const FRESH='coh3-tactics-fresh';
 async function startDialog(){let mineNow=[];try{mineNow=(await call('GET','me')).rooms}catch{}
-  const d=el('dialog',{className:'room'}),err=el('p',{className:'err',role:'alert'}),code=el('input',{maxLength:12,placeholder:'ABCD-2345','aria-label':'Invite code',autocomplete:'off'}),fail=e=>{err.textContent=e.status?e.message:'No contact with the server'};
-  const start=async p=>{err.textContent='';try{const j=await call('POST','rooms',p?{plan:{map:p.map,name:p.name,shapes:p.shapes,steps:stepsOf(p)}}:{});try{sessionStorage.setItem(FRESH,j.id)}catch{}jump('#s='+j.code)}catch(e){fail(e)}};
+  const d=el('dialog',{className:'room'}),err=el('p',{className:'err',role:'alert'}),code=el('input',{maxLength:12,placeholder:'ABCD-2345','aria-label':'Invite code',autocomplete:'off'}),nick=el('input',{maxLength:20,value:db.name||'','aria-label':'Your name',autocomplete:'nickname'}),fail=e=>{err.textContent=e.status?e.message:'No contact with the server'};
+  const start=async p=>{err.textContent='';if(PUB){if(!nick.value.trim()){err.textContent='Type your name first';return nick.focus()}db.name=nick.value.trim();save()}try{const j=await call('POST','rooms',{...(PUB?{name:db.name}:{}),...(p?{plan:{map:p.map,name:p.name,shapes:p.shapes,steps:stepsOf(p)}}:{})});try{sessionStorage.setItem(FRESH,j.id)}catch{}jump('#s='+j.code)}catch(e){fail(e)}};
   const list=el('div'),show=sure=>list.replaceChildren(...mineNow.map(x=>el('div',{className:'person'},`${x.host?'Your session':'Session'} ${pretty(x.code)}`,el('small',{textContent:x.people?x.people+' here':'nobody here'}),
     ...(x.host?[el('button',{className:'btn',textContent:sure===x?'Yes, end it':'End…',title:'Deletes the session and its plans for everyone',onclick:async()=>{if(sure!==x)return show(x);err.textContent='';try{await call('POST',`/s/${x.id}/room`,{end:true});mineNow=mineNow.filter(y=>y!==x);show()}catch(e){fail(e)}}})]:[]),
     el('button',{className:'btn',textContent:'Go back in',onclick:()=>jump('#s='+x.code)}))));show();
-  d.append(el('h2',{textContent:'Play with friends'}),el('p',{textContent:'A session is a shared map for up to 6 people. Friends join with a link, without an account. They see only the session, not your other plans.'}),
-    list,
+  d.append(el('h2',{textContent:'Play with friends'}),el('p',{textContent:'A session is a shared map for up to 6 people. Friends join with a link'+(PUB?' and pick a name':', without an account')+'. They see only the session, not your other plans.'}),
+    list,...(PUB?[el('label',{className:'field'},'Your name',nick)]:[]),
     el('div',{className:'group left'},...(plan.shapes.length?[el('button',{className:'btn primary',textContent:'Start with a copy of this plan',onclick:()=>start(plan)})]:[]),el('button',{className:'btn'+(plan.shapes.length?'':' primary'),textContent:'Start empty',onclick:()=>start(null)})),
-    el('form',{className:'joinrow',onsubmit:async e=>{e.preventDefault();err.textContent='';if(!code.value.trim())return;try{jump('#s='+(await call('POST','join',{code:code.value})).code)}catch(x){fail(x)}}},el('label',{},'Or join with a code ',code),el('button',{className:'btn',textContent:'Join'})),err,
+    el('form',{className:'joinrow',onsubmit:async e=>{e.preventDefault();err.textContent='';if(!code.value.trim())return;if(PUB){if(nick.value.trim()){db.name=nick.value.trim();save()}return jump('#s='+code.value.toUpperCase().replace(/[^A-Z0-9]/g,''))}try{jump('#s='+(await call('POST','join',{code:code.value})).code)}catch(x){fail(x)}}},el('label',{},'Or join with a code ',code),el('button',{className:'btn',textContent:'Join'})),err,
     el('div',{className:'group'},el('button',{className:'btn',textContent:'Close',onclick:()=>d.close()})));
   d.onclose=()=>d.remove();document.body.append(d);d.showModal()}
 $('session').onclick=()=>room?roomDialog():startDialog();
 
-$('link').onclick=async()=>{const u=location.href.split('#')[0]+'#p='+await encode();try{await navigator.clipboard.writeText(u);say(u.length>1900?'Link copied, but it is too long for one Discord message':'Link copied. It opens this plan for anyone with a login')}catch{prompt('Copy this link',u)}};
+$('link').onclick=async()=>{const u=location.href.split('#')[0]+'#p='+await encode();try{await navigator.clipboard.writeText(u);say(u.length>1900?'Link copied, but it is too long for one Discord message':PUB?'Link copied. Whoever opens it gets their own copy to change':'Link copied. It opens this plan for anyone with a login')}catch{prompt('Copy this link',u)}};
 async function fromLink(){const h=location.hash;if(!h.startsWith('#p='))return false;history.replaceState(null,'',location.pathname+location.search);
   try{const d=await decode(h.slice(3));open(d.m);const same=mine(d.m).find(p=>look(p.shapes)===look(d.shapes));plan=same||draft(d.m,d.name,d.shapes,d.steps);sel=[];save();ui();say('Opened shared plan');list();return true}
   catch{say('That link is damaged or incomplete');return false}}
 addEventListener('hashchange',()=>/^#[sv]=/.test(location.hash)?jump(location.hash):fromLink());
 new ResizeObserver(()=>map&&(fitted?fit():draw())).observe($('stage'));
-addEventListener('beforeunload',e=>{keep();if(!leaving&&all.some(dirty))e.preventDefault()});
+addEventListener('beforeunload',e=>{keep();if(!leaving&&(solo()?full:all.some(dirty)))e.preventDefault()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(()=>{if(!document.hidden)sync()},30000);
 (async()=>{const[,kind,arg]=/^#([sv])=([\w-]+)$/.exec(location.hash)||[];
-  if(kind==='v')return startView(arg);
+  const seen=PUB&&/^\/v\/([a-f0-9]{64})$/.exec(location.pathname);if(seen||kind==='v')return startView(seen?seen[1]:arg);
+  if(PUB)$('link').title='Whoever opens this gets their own copy of the plan, which they can change';
   const login=h=>{leaving=true;location.replace('/login.html'+h)};
-  if(kind==='s')try{const j=await call('POST','join',{code:arg});room={id:j.id,code:j.code};DRAFTS+='-'+j.id;document.body.classList.add('room');history.replaceState(null,'','/#s='+j.code)}
-    catch(e){if(!e.status)return say('No contact with the server. Reload the page to try again');const w=await call('GET','me').catch(()=>({}));if(!w.me)return login(location.hash);history.replaceState(null,'','/');setTimeout(()=>say(e.message),600)}
-  else{const w=await call('GET','me').catch(()=>null);if(w&&!w.me)return w.rooms[0]?jump('#s='+w.rooms[0].code):login(location.hash)}
-  loadLocal();await sync(true);if(ended)return;connect();if(room&&!all.some(p=>p.map===db.last&&p.id)){const p=all.find(p=>p.id);if(p)db.last=p.map}
+  // A new guest is asked for a name first.
+  const enter=async()=>{try{return await call('POST','join',{code:arg})}catch(e){if(!PUB||e.status!==400)throw e;
+    return sheet({title:'Join the session',text:'Pick a name, so the others know who you are.',ok:'Join',fields:[{name:'name',label:'Your name',type:'text',auto:'nickname',value:db.name}],submit:async x=>{const j=await call('POST','join',{code:arg,name:x.name});db.name=x.name.trim().slice(0,20);try{localStorage.setItem(KEY,JSON.stringify(db))}catch{}return j}})}};
+  if(kind==='s')try{const j=await enter();if(!j)return jump('');room={id:j.id,code:j.code};DRAFTS+='-'+j.id;document.body.classList.add('room');history.replaceState(null,'','/#s='+j.code)}
+    catch(e){if(!e.status)return say('No contact with the server. Reload the page to try again');const w=PUB?{me:1}:await call('GET','me').catch(()=>({}));if(!w.me)return login(location.hash);history.replaceState(null,'','/');setTimeout(()=>say(e.message),600)}
+  else if(!PUB){const w=await call('GET','me').catch(()=>null);if(w&&!w.me)return w.rooms[0]?jump('#s='+w.rooms[0].code):login(location.hash)}
+  loadLocal();await sync(true);if(ended)return;if(!solo())connect();if(room&&!all.some(p=>p.map===db.last&&p.id)){const p=all.find(p=>p.id);if(p)db.last=p.map}
   if(!await fromLink()&&!map)open(MAPS.find(m=>m.id===db.last)||MAPS.find(m=>m.id==='powderkeg_8p')||MAPS[0]);
   if(room&&sessionStorage.getItem(FRESH)===room.id){sessionStorage.removeItem(FRESH);roomDialog(true)}})();
