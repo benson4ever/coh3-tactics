@@ -33,7 +33,7 @@ Also: text, arrows, circles and freehand in the game's player colours, map point
 | `webapp/` | The page itself: plain HTML, CSS and JavaScript, no build step |
 | `webapp/maps.js`, `webapp/maps/` | Map details and map pictures |
 | `server/server.mjs` | Logins, shared plans and live updates. Node, no dependencies |
-| `server/standard-plans.json` | Plans everyone starts with |
+| `server/standard-plans.json` | Optional, not in this repository: a list of plans everyone in the team starts with |
 | `server/nginx.conf` | Serves the page and keeps it behind the login |
 | `server/compose.yaml` | Runs both parts in Docker |
 | `server/*.public.*` | The same two files for the public version |
@@ -56,7 +56,7 @@ Uses `compose.public.yaml` and `nginx.public.conf`, saved as `compose.yaml` and 
 Three things differ in what is uploaded:
 
 - `<html lang="en">` in `index.html` becomes `<html lang="en" class="public">`
-- `login.html`, `login-bg.jpg` and `server/standard-plans.json` stay out. The last holds private plans
+- `login.html`, `login-bg.jpg` and `server/standard-plans.json` stay out. The last is for a private team only
 - No `team-password.txt` or `users.json` is needed
 
 ## Who sees what

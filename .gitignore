@@ -7,6 +7,10 @@ history.jsonl
 .env*
 *.log
 
+# Our own plans stay on this computer and our own server
+/server/standard-plans.json
+/local-only/
+
 # Local source material, not part of the app
 /updated maps/
 /friends latest plans that needs to be added as standard/

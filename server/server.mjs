@@ -20,7 +20,9 @@ let plans=fs.existsSync(FILE)?JSON.parse(fs.readFileSync(FILE,'utf8')):{};
 const write=()=>{if(!PUBLIC)put(FILE,plans)};
 // Every replaced or deleted version is kept here, so nothing is lost for good.
 const log=(what,p,who)=>fs.appendFileSync(LOG,JSON.stringify({at:new Date().toISOString(),what,who,plan:p})+'\n');
-if(!PUBLIC)for(const p of JSON.parse(fs.readFileSync(new URL('./standard-plans.json',import.meta.url),'utf8')))if(!plans[p.id])plans[p.id]={...p,rev:1};
+// Optional: plans everyone in the team starts with. The file is private and not in the repository.
+const GIVEN=new URL('./standard-plans.json',import.meta.url);
+if(!PUBLIC&&fs.existsSync(GIVEN))for(const p of JSON.parse(fs.readFileSync(GIVEN,'utf8')))if(!plans[p.id])plans[p.id]={...p,rev:1};
 // Drawings from before logins existed get an id and an owner.
 const sid=()=>randomBytes(8).toString('hex');
 for(const p of Object.values(plans))for(const s of p.shapes)if(!s.id){s.id=sid();s.by=p.std?'brix':null}
