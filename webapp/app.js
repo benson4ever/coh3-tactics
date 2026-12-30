@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='2.0.0';
+const VERSION='2.1.0';
 // The public version has no login. Plans live in this browser until they are brought into a session.
 const PUB=document.documentElement.classList.contains('public'),solo=()=>PUB&&!room&&!viewing;
 const $=id=>document.getElementById(id), MAPS=window.MAPS, MODES=['1v1','2v2','3v3','4v4'];
@@ -556,6 +556,8 @@ addEventListener('hashchange',()=>/^#[sv]=/.test(location.hash)?jump(location.ha
 new ResizeObserver(()=>map&&(fitted?fit():draw())).observe($('stage'));
 addEventListener('beforeunload',e=>{keep();if(!leaving&&(solo()?full:all.some(dirty)))e.preventDefault()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(()=>{if(!document.hidden)sync()},30000);
+// The public version counts visitors per country. Only the time zone is sent.
+if(PUB)call('POST','seen',{tz:Intl.DateTimeFormat().resolvedOptions().timeZone}).catch(()=>{});
 (async()=>{const[,kind,arg]=/^#([sv])=([\w-]+)$/.exec(location.hash)||[];
   const seen=PUB&&/^\/v\/([a-f0-9]{64})$/.exec(location.pathname);if(seen||kind==='v')return startView(seen?seen[1]:arg);
   if(PUB)$('link').title='Whoever opens this gets their own copy of the plan, which they can change';

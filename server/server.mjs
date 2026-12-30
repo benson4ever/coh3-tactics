@@ -127,17 +127,26 @@ function sit(x,m){seat(x,m);const taken=new Set(x.members.filter(o=>o!==m&&seate
 const guestName=v=>{const n=label(v).slice(0,20).trim();if(!n)throw bad(400,'Choose a name');return n},guestToken=q=>token(q,GUEST)||randomBytes(32).toString('hex');
 const guest=(n,t)=>({id:'g'+randomBytes(5).toString('hex'),name:n,k:sha(t)});
 const hosted=(x,m)=>{const h=x.members.find(o=>o.id===x.host);return m.u?h.u===m.u:h.k===m.k};
+/* ---------- visitor count of the public version ----------
+   Totals per day: people by country, sessions, friends joining, view-only links. No addresses are stored. To count someone once a day,
+   a scrambled form of their address is held in memory until midnight UTC. The country comes from the time zone the browser reports. */
+const STATS=DATA+'/stats.json',stats=PUBLIC?load(STATS,{}):{},ZONES=new Map();if(PUBLIC)for(const[c,l]of Object.entries(JSON.parse(fs.readFileSync(new URL('./zones.json',import.meta.url),'utf8'))))for(const z of l.split(' '))ZONES.set(z,c);
+let statT=0,met=new Set(),metDay='',salt='';const saveStats=()=>{if(statT){clearTimeout(statT);statT=0;put(STATS,stats)}};
+function today(){const d=new Date().toISOString().slice(0,10);if(d!==metDay){metDay=d;met=new Set();salt=randomBytes(16).toString('hex')}statT||=setTimeout(saveStats,3000);return stats[d]||={visitors:0,countries:{},sessions:0,joined:0,links:0}}
+setInterval(()=>{if(new Date().toISOString().slice(0,10)!==metDay){met=new Set();metDay=salt=''}},6e4).unref();
+const tally=k=>{if(PUBLIC)today()[k]++};
+function greet(q,b){quota(q,'seen',120);const d=today(),k=sha(salt+ipOf(q)+' '+(q.headers['user-agent']||''));if(met.has(k)||met.size>=200000)return{};met.add(k);d.visitors++;const c=ZONES.get(b.tz)||'unknown';d.countries[c]=(d.countries[c]||0)+1;return{}}
 function newRoom(q,b){const u=who(q);if(!u&&!PUBLIC)throw bad(401,'Sign in first');const t=u?null:guestToken(q),me=u?{id:u.id,name:u.name,u:u.id}:guest(guestName(b.name),t);
   if([...rooms.values()].filter(x=>hosted(x,me)).length>=3)throw bad(400,'You already have 3 sessions. End one first');if(rooms.size>=(PUBLIC?200:20))throw bad(507,'Too many sessions right now. Try again later');quota(q,'room',PUBLIC?10:60);
   const x=furnish({id:randomBytes(16).toString('hex'),code:newCode(),host:me.id,locked:false,made:Date.now(),plans:{},members:[]});
   if(b.plan){const st=steps(b.plan.steps??[]),id=sid();x.plans[id]={id,map:mapId(b.plan.map),name:name(b.plan.name),star:false,std:false,savedBy:me.id,steps:st,shapes:settle(shapes(b.plan.shapes,me.id),st),rev:1,updated:Date.now()}}
-  rooms.set(x.id,x);sit(x,me);return[{id:x.id,code:x.code},t&&cookie(t,30*DAY/1000,GUEST)]}
+  rooms.set(x.id,x);sit(x,me);tally('sessions');return[{id:x.id,code:x.code},t&&cookie(t,30*DAY/1000,GUEST)]}
 function join(q,b){const k='join '+ipOf(q);if((fails.get(k)||0)>=15)throw bad(429,'Too many wrong codes. Try again in 10 minutes');
   const code=String(b.code??'').toUpperCase().replace(/[^A-Z0-9]/g,''),x=[...rooms.values()].find(x=>x.code===code);if(!x){fails.set(k,(fails.get(k)||0)+1);throw bad(404,'No session has that code. It may have ended, or the host changed the code')}
   const old=memberOf(x,q);if(old){sit(x,old);return[{id:x.id,code:x.code}]}
   if(x.members.length>=60)throw bad(403,'Too many people have been in this session. Ask for a new one');const u=who(q);if(u){sit(x,{id:u.id,name:u.name,u:u.id});return[{id:x.id,code:x.code}]}
   const n=guestName(b.name);let nm=n;for(let i=2;x.members.some(m=>m.name.toLowerCase()===nm.toLowerCase());i++)nm=n+' '+i;
-  const t=guestToken(q);sit(x,guest(nm,t));return[{id:x.id,code:x.code},cookie(t,30*DAY/1000,GUEST)]}
+  const t=guestToken(q);sit(x,guest(nm,t));tally('joined');return[{id:x.id,code:x.code},cookie(t,30*DAY/1000,GUEST)]}
 function endRoom(x,why){shout(x,'event: over\ndata: '+JSON.stringify({why})+'\n\n');rooms.delete(x.id);for(const r of x.ears.keys())r.end();x.ears.clear();dropViews(v=>v.space===x.id);fs.rmSync(roomFile(x.id),{force:true})}
 function manage(x,b,me){if(b.leave){me.left=true;me.seen=0;for(const[r,e]of x.ears)if(e.id===me.id){x.ears.delete(r);r.end()}x.places.delete(me.id);whisper(x,me,{off:true,where:null});crowd(x);x.save();return{}}
   if(me.id!==x.host)throw bad(403,'Only the host can do that');
@@ -159,11 +168,11 @@ const held=new Map(),HEX=/^[a-f0-9]{64}$/,shareFile=t=>`${SHARES}/${sha(t)}.json
 const hold=(f,n)=>{heldSize+=n-(held.get(f)||0);if(n)held.set(f,n);else held.delete(f)};
 if(PUBLIC){fs.mkdirSync(SHARES,{recursive:true});for(const f of fs.readdirSync(SHARES))if(f.endsWith('.json'))hold(`${SHARES}/${f}`,fs.statSync(`${SHARES}/${f}`).size)}
 function shared(t){if(!PUBLIC||typeof t!=='string'||!HEX.test(t))return null;const f=shareFile(t);return held.has(f)?load(f,null):null}
-function share(q,b){let t=b.token,key=b.key;
+function share(q,b){let t=b.token,key=b.key,fresh=false;
   if(t!==undefined){const o=shared(t);if(!o||typeof key!=='string'||!same(o.key,sha(key)))throw bad(404,'This link no longer exists');pace({id:'share'},{id:sha(t)},'save',5);if(b.off===true){hold(shareFile(t),0);fs.rmSync(shareFile(t),{force:true});return{token:null}}}
-  else{quota(q,'share',30);if(held.size>=50000)throw bad(507,'Too many links right now. Try again later');t=randomBytes(32).toString('hex');key=randomBytes(32).toString('hex')}
+  else{quota(q,'share',30);if(held.size>=50000)throw bad(507,'Too many links right now. Try again later');t=randomBytes(32).toString('hex');key=randomBytes(32).toString('hex');fresh=true}
   const p=b.plan||{},st=steps(p.steps??[]),o={key:sha(key),map:mapId(p.map),name:name(p.name),steps:st,shapes:settle(shapes(p.shapes,null),st)},n=JSON.stringify(o).length;
-  if(n>5e5)throw bad(413,'This plan is too large to share');if(heldSize+n>2e9)throw bad(507,'Too many links right now. Try again later');put(shareFile(t),o);hold(shareFile(t),n);return{token:t,key}}
+  if(n>5e5)throw bad(413,'This plan is too large to share');if(heldSize+n>2e9)throw bad(507,'Too many links right now. Try again later');put(shareFile(t),o);hold(shareFile(t),n);if(fresh)tally('links');return{token:t,key}}
 const opened=t=>{const f=shareFile(t);try{if(Date.now()-fs.statSync(f).mtimeMs>DAY)fs.utimesSync(f,new Date(),new Date())}catch{}};
 if(PUBLIC)setInterval(()=>{for(const f of held.keys())try{if(Date.now()-fs.statSync(f).mtimeMs>90*DAY){fs.rmSync(f);hold(f,0)}}catch{hold(f,0)}},+process.env.SWEEP||36e5).unref();
 // The page behind such a link names the plan and its map, so Discord can show what it is.
@@ -218,6 +227,7 @@ http.createServer(async(q,r)=>{const send=(c,o,ck)=>{r.writeHead(c,{...(ck?{'set
     if(u==='/api/join'&&q.method==='POST')return send(200,...join(q,await body(q)));
     if(u==='/api/view'&&q.method==='POST')return send(200,...view(q,await body(q)));
     if(u==='/api/rooms'&&q.method==='POST')return send(200,...newRoom(q,await body(q)));
+    if(u==='/api/seen'&&q.method==='POST'&&PUBLIC)return send(200,greet(q,await body(q)));
     if(u==='/api/share'&&q.method==='POST'&&PUBLIC)return send(200,share(q,await body(q)));
     // Everything below belongs to one space, and me is who you are there.
     if(PUBLIC&&!u.startsWith('/api/s/'))throw bad(404,'Not found');
@@ -230,4 +240,4 @@ http.createServer(async(q,r)=>{const send=(c,o,ck)=>{r.writeHead(c,{...(ck?{'set
     throw bad(404,'Not found')}
   catch(e){if(!e.code||typeof e.code!=='number'){console.error(e);return send(500,{error:'Server error'})}send(e.code,{error:e.message,...(e.plan?{plan:e.plan}:{})})}
 }).listen(process.env.PORT||8080,()=>console.log('ready',Object.keys(plans).length,'plans'));
-for(const x of['SIGTERM','SIGINT'])process.on(x,()=>{saveRooms();process.exit(0)});
+for(const x of['SIGTERM','SIGINT'])process.on(x,()=>{saveRooms();saveStats();process.exit(0)});

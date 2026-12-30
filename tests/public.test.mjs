@@ -29,4 +29,8 @@ await f('POST','share',{token,key,off:true});ok('turned off: gone at once',(awai
 s.stop();
 const t=await boot(8456,{PUBLIC:'1',WEB:root+'webapp',SWEEP:'100'}),g=client(t.U),a=(await g('POST','share',{plan})).j,b=(await g('POST','share',{plan})).j,D=t.DATA+'/shares/';
 const {createHash}=await import('node:crypto'),file=x=>D+createHash('sha256').update(x).digest('hex')+'.json',old=d=>new Date(Date.now()-d*864e5);fs.utimesSync(file(a.token),old(91),old(91));fs.utimesSync(file(b.token),old(89),old(89));await wait(400);
-ok('gone after 90 days unopened, kept before that',(await g('POST','view',{token:a.token})).s===404&&(await g('POST','view',{token:b.token})).s===200);ok('opening it starts the 90 days again',Date.now()-fs.statSync(file(b.token)).mtimeMs<6e4);ok.end(t);
+ok('gone after 90 days unopened, kept before that',(await g('POST','view',{token:a.token})).s===404&&(await g('POST','view',{token:b.token})).s===200);ok('opening it starts the 90 days again',Date.now()-fs.statSync(file(b.token)).mtimeMs<6e4);
+await t.restart();const T=t.DATA+'/stats.json';for(const[tz,ip]of[['Europe/Copenhagen','1.2.3.4'],['Europe/Copenhagen','1.2.3.4'],['Asia/Calcutta','1.2.3.5'],['Mars/Base','1.2.3.6'],['__proto__','1.2.3.7'],[{a:1},'1.2.3.8']])await g('POST','seen',{tz},null,ip);
+await g('POST','rooms',{name:'x'},null,'1.2.3.4');await t.restart();const raw=fs.readFileSync(T,'utf8'),day=Object.values(JSON.parse(raw)).at(-1);
+ok('visitors counted once, per country',day.visitors===5&&day.countries.DK===1&&day.countries.IN===1&&day.countries.unknown===3&&day.sessions===1&&day.links===2,raw);ok('no address is stored',!/1\.2\.3/.test(raw)&&!/[a-f0-9]{32}/.test(raw));
+ok('the totals are not public',(await g('GET','seen')).s===404&&(await g('GET','stats')).s===404);ok.end(t);

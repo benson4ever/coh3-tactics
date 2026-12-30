@@ -59,6 +59,9 @@ Three things differ in what is uploaded:
 - `login.html`, `login-bg.jpg` and `server/standard-plans.json` stay out. The last is for a private team only
 - No `team-password.txt` or `users.json` is needed
 
+Visitors are counted per day and country in `data/stats.json`. `server/zones.json` turns the browser's
+time zone into a country; it is made from the public domain [tz database](https://www.iana.org/time-zones).
+
 ## Who sees what
 
 - Team plans: only people in `users.json`, after signing in

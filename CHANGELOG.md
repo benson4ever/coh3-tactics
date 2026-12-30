@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 - MINOR (1.1.0): a new feature, everything existing still works
 - MAJOR (2.0.0): a big change, such as the public version
 
+## [2.1.0] - 2026-12-30
+
+- The public version counts visitors per day and country, without storing addresses. Only the owner can see the totals
+- The privacy page explains the count
+
 ## [2.0.0] - 2026-12-30
 
 - The public version: opens straight on the map, without a login. The same code runs both, set with `PUBLIC=1`
