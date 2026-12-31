@@ -18,4 +18,9 @@ r=await f('PUT','plans/t3',{map:'steppe_8p',name:'M',shapes:[text({txt:'x'.repea
 const eb=await ear(s.U,B),ek=await ear(s.U,K);r=await f('POST','live',{plan:'t1',x:1,y:2,ping:true,by:'brix'},K);await wait(80);ok('ping arrives with the real sender',/"ping":true,"by":"karl"/.test(eb.t)&&!ek.t.includes('ping'),eb.t);
 eb.stop();await wait(80);ok('leaving is told',/"off":true,.*"by":"brix"/.test(ek.t));ek.stop();
 const rs=await Promise.all(Array.from({length:30},()=>f('POST','login',{email:'a@example.test',password:'guess'},null,'9.9.9.9')));ok('password guessing is limited',rs.filter(x=>x.s===401).length<=12&&rs.some(x=>x.s===429));
+// 2.2.0: empty plans and icons
+const E1=await ear(s.U,B);r=await f('PUT','plans/empty1',{map:'steppe_8p',name:'Empty',shapes:[],steps:[],rev:0},K);await wait(80);ok('an empty plan can be saved and the other sees it',r.s===200&&E1.t.includes('"empty1"'),r);
+ok('pointers work in it',(await f('POST','live',{plan:'empty1',x:1,y:2},K)).j.n===1);E1.stop();
+const ic=(id,k)=>circle(id,100,{type:'icon',ic:k});r=await f('PUT','plans/empty1',{map:'steppe_8p',name:'Empty',shapes:['mg','at','mines','bunker'].map((k,i)=>ic('icontest'+i,k)),steps:[],rev:1},K);ok('all four icons are kept',r.s===200&&r.j.plan.shapes.map(x=>x.ic).join()==='mg,at,mines,bunker',r);
+for(const k of['tank','__proto__',null,{a:1}])ok('unknown icon refused: '+JSON.stringify(k),(await f('PUT','plans/empty1',{map:'steppe_8p',name:'Empty',shapes:[ic('icontest9',k)],steps:[],rev:2},K)).s===400);
 ok.end(s);

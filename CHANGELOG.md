@@ -6,6 +6,13 @@ Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 - MINOR (1.1.0): a new feature, everything existing still works
 - MAJOR (2.0.0): a big change, such as the public version
 
+## [2.2.0] - 2026-12-31
+
+- A plan can be saved before anything is drawn, so everyone can be in it from the start
+- Someone looking at an empty map is taken to the plan the other person starts there
+- Copy and paste drawings with Ctrl+C and Ctrl+V, also between steps, plans and maps
+- Icons for MG, AT, Mines and MG Bunker
+
 ## [2.1.0] - 2026-12-30
 
 - The public version counts visitors per day and country, without storing addresses. Only the owner can see the totals
