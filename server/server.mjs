@@ -68,12 +68,12 @@ function restep(old,op,me){const a=(old.steps||[]).map(s=>({...s})),find=id=>{co
   if(op?.del){a.splice(find(op.del),1);if(old.shapes.some(s=>s.st===op.del&&s.by&&s.by!==me))throw bad(403,'Others have drawn in this step, so it cannot be deleted');
     return{steps:a,shapes:old.shapes.filter(s=>s.st!==op.del),rev:old.rev+1,savedBy:me,updated:Date.now()}}
   throw bad(400,'Bad request')}
-const icon=v=>{if(!['mg','at','mines','bunker'].includes(v))throw bad(400,'Bad icon');return v};
+const icon=v=>{if(!['mg','at','mines'].includes(v))throw bad(400,'Bad icon');return v};
 const words=v=>{v=typeof v==='string'?v.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,60):'';if(!v)throw bad(400,'Text is missing');return v};
 function shapes(a,me){const seen=new Set();if(!Array.isArray(a)||a.length>500)throw bad(400,'Bad drawing');
-  a=a.filter(s=>s?.type!=='unit'); // Symbols existed only in 1.1.0. Pages opened back then may still send them.
+  a=a.filter(s=>s?.type!=='unit'&&s?.ic!=='bunker'); // Symbols existed only in 1.1.0, the bunker only in 2.2.0. Pages opened back then may still send them.
   return a.map(s=>{const id=/^[a-z0-9]{6,40}$/.test(s?.id)&&!seen.has(s.id)?s.id:sid();seen.add(id);
-  const mark=s?.type==='text'||s?.type==='icon';if(!mark&&!['circle','line','arrow','free'].includes(s?.type)||!['solid','dash','two'].includes(s.style)||!Array.isArray(s.pts)||s.pts.length>4000||s.pts.length<(mark||s.type==='circle'?1:2)||mark&&s.pts.length>1)throw bad(400,'Bad shape');
+  const mark=s?.type==='text'||s?.type==='icon';if(!mark&&!['circle','line','arrow','free'].includes(s?.type)||!['solid','dash','two'].includes(s.style)||!Array.isArray(s.pts)||s.pts.length>4000||s.pts.length<(mark||s.type==='circle'?1:2)||mark&&s.pts.length>(s.ic==='mg'||s.ic==='at'?2:1))throw bad(400,'Bad shape');
   const more=s.type==='text'?{txt:words(s.txt)}:s.type==='icon'?{ic:icon(s.ic)}:{};
   return{type:s.type,c:col(s.c),c2:col(s.c2??s.c),w:num(s.w,1,30),style:s.style,r:num(s.r??0,0,3000),pts:s.pts.map(p=>[num(p?.[0],-3000,4000),num(p?.[1],-3000,4000)]),...more,...(STEP.test(s.st)?{st:s.st}:{}),id,by:me}})}
 // Only the owner can change or remove a drawing. Whatever was sent, everyone else's stay as they were.

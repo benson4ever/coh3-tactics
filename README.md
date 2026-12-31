@@ -24,7 +24,7 @@ Try the public version: https://tactics.kama-textiles.com (a small trial, so ple
 
 <img src="docs/screenshots/join.jpg" width="420" alt="Steven picks a name to join"> <img src="docs/screenshots/view-only-phone.jpg" width="260" alt="A view-only plan on a phone">
 
-Also: text, arrows, circles, freehand and icons (MG, AT, mines, bunker) in the game's player colours, map points with income, copying a plan as a picture for Discord, and saving plans as files.
+Also: text, arrows, circles, freehand and MG and AT cones, mines in the game's player colours, map points with income, copying a plan as a picture for Discord, and saving plans as files.
 
 ## What is where
 

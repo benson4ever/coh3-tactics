@@ -1,18 +1,17 @@
 'use strict';
-const VERSION='2.2.0';
+const VERSION='2.3.0';
 // The public version has no login. Plans live in this browser until they are brought into a session.
 const PUB=document.documentElement.classList.contains('public'),solo=()=>PUB&&!room&&!viewing;
 const $=id=>document.getElementById(id), MAPS=window.MAPS, MODES=['1v1','2v2','3v3','4v4'];
 // Player colours as in the game: our team, then the enemy team. The shades are matched by eye.
 const PALETTE=[['Us',[['#ffd91a','Yellow'],['#3fd02f','Green'],['#2f7bff','Blue'],['#1fe0d0','Turquoise']]],['Enemy',[['#f0261e','Red'],['#ff8a12','Orange'],['#ff6fc4','Pink'],['#a24bff','Purple']]],['',[['#ffffff','White']]]];
 const COLORS=PALETTE.flatMap(g=>g[1]);
-const TOOLS=[['select','Select','V','. Drag a box around several drawings, or hold Shift and click them, to mark more than one'],['circle','Circle','C'],['ring','Ring','R'],['line','Line','L'],['arrow','Arrow','A'],['free','Freehand','F'],['pan','Pan','H'],['ping','Ping','P','. P pings where the mouse is, with any tool'],['text','Text','T','. Click the map and type'],['icon','Icon','I','. Pick one, then click the map']];
+const TOOLS=[['select','Select','V','. Drag a box around several drawings, or hold Shift and click them, to mark more than one'],['circle','Circle','C'],['ring','Ring','R'],['line','Line','L'],['arrow','Arrow','A'],['free','Freehand','F'],['pan','Pan','H'],['ping','Ping','P','. P pings where the mouse is, with any tool'],['text','Text','T','. Click the map and type'],['icon','Icon','I','. For MG and AT, press where the gun stands and drag to aim']];
 const digit=i=>(i+1)%10;
-// Icons for the map, drawn for this app. Each is [name, filled parts, lines] in a box from -10 to 10.
-const ICONS={mg:['MG','M-9-6H1V0H-9zM-7 0H-3V3.5H-7z','M1-3H9.5M-4 3L-8.5 9M-4 3L.5 9'],at:['AT','M-2.5-8L.5-9L2 3H-2.5zM-1 .8a4.2 4.2 0 1 0 .01 0zM-1 3.6a1.4 1.4 0 1 1-.01 0z','M1-4H10M8.6-5.6V-2.4M-4 4.5L-10 8.5'],
-  mines:['Mines','M-9 6C-9-1-4.5-2.5 0-2.5S9-1 9 6zM-9.8 6.5H9.8V8.5H-9.8z','M0-2.5V-8.5M-4.5-1.5L-6.5-6.5M4.5-1.5L6.5-6.5'],bunker:['MG Bunker','M-10 8.5V0L-6.5-7H5L8.5 0V8.5zM-5.5-2.6V1.4H7L5-2.6z','M-1-.6H10.5']};
+// MG and AT are a name with the 45 degree cone they cover: pts holds where the gun stands and how far it reaches. Mines are a small dot.
+const ICONS={mg:'MG',at:'AT',mines:'Mines'},REACH=130;
 const STYLES=[['solid','Solid'],['dash','Dashed'],['two','Two-colour']];
-const FONT='"Segoe UI",Arial,sans-serif',isText=s=>s.type==='text',isMark=s=>isText(s)||s.type==='icon';
+const FONT='"Segoe UI",Arial,sans-serif',isText=s=>s.type==='text',isMark=s=>isText(s)||s.type==='icon',isGun=s=>s.type==='icon'&&s.ic!=='mines';
 const TYPES=['circle','line','arrow','free','text','icon'], KINDS={victory:'Victory',fuel:'Fuel',munitions:'Munitions',strategic:'Manpower'};
 const SCALE={extra_low:.8,low:.9,medium:1.05,extra_medium:1.1,high:1.2}, TEAM=['#2f7fd1','#c93c37'];
 const KEY='coh3-tactics-v1';
@@ -21,6 +20,7 @@ for(const m of MAPS)if(['mammut_8p','turin_8p'].includes(m.id)){m.rot=true;[m.w,
 
 let db={maps:{},last:null}; try{const s=JSON.parse(localStorage.getItem(KEY)); if(s&&s.maps)db=s}catch{}
 const opt=Object.assign({mode:'4v4',tool:'select',color:COLORS[0][0],color2:COLORS[3][0],icon:'mg',custom:[],hide:[],style:'solid',width:4,icons:true,sectors:false,values:false,live:true,trail:true},db.opt);
+if(!Object.hasOwn(ICONS,opt.icon))opt.icon='mg';
 opt.tool='select'; // Always start here, so a stray click never draws.
 // Settings saved with the first palette move to the matching new colour.
 for(const k of['color','color2'])opt[k]={'#00ff00':'#3fd02f','#ffff00':'#ffd91a','#00ffff':'#1fe0d0','#0000ff':'#2f7bff','#ff3030':'#f0261e'}[opt[k]]||opt[k];
@@ -204,14 +204,19 @@ function stepBar(){const box=$('steps'),a=stepsOf(plan),c=cur();box.hidden=!a.le
 // Text is sized by the same slider as line width. frame() is the box around it: left, top, width, height.
 const fontOf=s=>`700 ${12+s.w*4.5}px ${FONT}`;
 const ruler=document.createElement('canvas').getContext('2d');
-const small=s=>`700 ${9+s.w*2.2}px ${FONT}`,half=s=>10+s.w*3;
-function frame(s){const[x,y]=s.pts[0];if(!isText(s)){const h=half(s);ruler.font=small(s);const w=Math.max(h*2,ruler.measureText(ICONS[s.ic][0]).width+8);return[x-w/2,y-h,w,h*2+(9+s.w*2.2)*1.35]}ruler.font=fontOf(s);const w=ruler.measureText(s.txt||' ').width+12,h=(12+s.w*4.5)*1.25;return[x-w/2,y-h/2,w,h]}
+const small=s=>`700 ${9+s.w*1.6}px ${FONT}`,mineR=s=>(10+s.w*3)*.186,aim=s=>s.pts[1]||[s.pts[0][0],s.pts[0][1]-REACH];
+function frame(s){const[x,y]=s.pts[0];if(s.type==='icon'&&!isGun(s)){const d=mineR(s);return[x-d,y-d,d*2,d*2]}if(isGun(s)){ruler.font=small(s);const w=ruler.measureText(ICONS[s.ic]).width+6,h=(9+s.w*1.6)*1.2;return[x-w/2,y-h/2,w,h]}ruler.font=fontOf(s);const w=ruler.measureText(s.txt||' ').width+12,h=(12+s.w*4.5)*1.25;return[x-w/2,y-h/2,w,h]}
 function letters(c,s){const[x,y]=s.pts[0];c.save();c.font=fontOf(s);c.textAlign='center';c.textBaseline='middle';c.lineJoin='round';c.lineWidth=4+s.w*.6;c.strokeStyle='rgba(0,0,0,.85)';c.strokeText(s.txt,x,y);c.fillStyle=s.c;c.fillText(s.txt,x,y);c.restore()}
-function emblem(c,s){const[x,y]=s.pts[0],h=half(s),k=h/14,[name,fill,lines]=ICONS[s.ic];c.save();c.translate(x,y);c.save();c.scale(k,k);c.beginPath();c.roundRect(-13,-13,26,26,5);c.fillStyle=s.c;c.fill();c.lineWidth=1.8;c.strokeStyle='#111';c.stroke();
-  c.fillStyle='#111';c.fill(new Path2D(fill),'evenodd');c.lineWidth=2.1;c.lineCap=c.lineJoin='round';c.stroke(new Path2D(lines));c.restore();
-  c.font=small(s);c.textAlign='center';c.textBaseline='top';c.lineJoin='round';c.lineWidth=3+s.w*.4;c.strokeStyle='rgba(0,0,0,.85)';c.strokeText(name,0,h+2);c.fillStyle='#fff';c.fillText(name,0,h+2);c.restore()}
+const box=s=>{const p=new Path2D();p.roundRect(...frame(s),4);return p};
+function cone(s){const[x,y]=s.pts[0],[u,v]=aim(s),t=Math.atan2(v-y,u-x),p=new Path2D();p.moveTo(x,y);p.arc(x,y,Math.hypot(u-x,v-y),t-Math.PI/8,t+Math.PI/8);p.closePath();return p}
+function emblem(c,s,bare){const[x,y]=s.pts[0];c.save();c.lineJoin='round';
+  if(isGun(s)){const p=cone(s),w=1.2+s.w*.45,a=c.globalAlpha;c.globalAlpha=a*.14;c.fillStyle=s.c;c.fill(p);c.globalAlpha=a;c.lineWidth=w;c.strokeStyle=s.c;if(s.ic==='mg'){c.lineCap='round';c.setLineDash([.01,w*2.4])}c.stroke(p);c.setLineDash([]);
+    if(!bare){c.font=small(s);c.textAlign='center';c.textBaseline='middle';c.lineWidth=3+s.w*.4;c.strokeStyle='rgba(0,0,0,.85)';c.strokeText(ICONS[s.ic],x,y);c.fillStyle=s.c;c.fillText(ICONS[s.ic],x,y)}}
+  else{const d=mineR(s);c.translate(x,y);c.scale(d/10,d/10);c.beginPath();c.arc(0,0,9.2,0,7);c.fillStyle='#e0221b';c.fill();c.lineWidth=1.6;c.strokeStyle='#111';c.stroke();
+    c.fillStyle=c.strokeStyle='#ffd91a';c.beginPath();c.arc(0,0,3.6,0,7);c.fill();c.lineWidth=1.7;c.lineCap='round';c.beginPath();for(let i=0;i<8;i++){const t=i*Math.PI/4;c.moveTo(0,0);c.lineTo(Math.cos(t)*6,Math.sin(t)*6)}c.stroke()}
+  c.restore()}
 function path(s){const p=new Path2D(),a=s.pts;
-  if(isMark(s))p.roundRect(...frame(s),4);
+  if(isMark(s)){p.addPath(box(s));if(isGun(s))p.addPath(cone(s))}
   else if(s.type==='circle')p.arc(a[0][0],a[0][1],s.r,0,7);
   else if(s.type==='free'&&a.length>2){p.moveTo(...a[0]);for(let i=1;i<a.length-1;i++)p.quadraticCurveTo(a[i][0],a[i][1],(a[i][0]+a[i+1][0])/2,(a[i][1]+a[i+1][1])/2);p.lineTo(...a.at(-1))}
   else{p.moveTo(...a[0]);let e=a.at(-1);
@@ -219,7 +224,7 @@ function path(s){const p=new Path2D(),a=s.pts;
     p.lineTo(...e)}
   return p}
 const head=s=>10+s.w*3;
-function shape(c,s){if(isText(s))return letters(c,s);if(s.type==='icon')return emblem(c,s);const p=path(s);c.save();c.lineWidth=s.w;c.strokeStyle=s.c;c.lineJoin='round';
+function shape(c,s){if(isText(s))return letters(c,s);if(s.type==='icon')return void(ICONS[s.ic]&&emblem(c,s));const p=path(s);c.save();c.lineWidth=s.w;c.strokeStyle=s.c;c.lineJoin='round';
   let d=[Math.max(9,s.w*2.6),Math.max(7,s.w*2)];
   if(s.style==='two')d=[d[0],d[0]];
   if(s.type==='circle'&&s.style!=='solid'){const len=2*Math.PI*s.r,n=Math.max(4,Math.round(len/(d[0]+d[1])));d=d.map(v=>v/(d[0]+d[1])*len/n)}
@@ -242,7 +247,7 @@ function scene(c){const[W,H]=dims(map);
     c.restore()}
   c.save();c.beginPath();c.rect(0,0,W,H);c.clip();for(const s of shown().filter(visible)){if(active(s))shape(c,s);else if(opt.trail&&passed(s)){c.globalAlpha=.32;shape(c,s);c.globalAlpha=1}}if(drag&&drag.neu)shape(c,drag.neu);c.restore()}
 const shown=()=>peek?peek.shapes:plan.shapes; // An older version while it is being looked at.
-const handles=s=>s.type==='circle'?[[s.pts[0][0]+s.r,s.pts[0][1]]]:s.type==='free'||isMark(s)?[]:s.pts;
+const handles=s=>s.type==='circle'?[[s.pts[0][0]+s.r,s.pts[0][1]]]:isGun(s)?[aim(s)]:s.type==='free'||isMark(s)?[]:s.pts;
 let raf=0;function draw(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;paint()})}
 function paint(){if(!map)return;paintLive();const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
   if(cv.width!==Math.round(w*r)||cv.height!==Math.round(h*r)){cv.width=Math.round(w*r);cv.height=Math.round(h*r)}
@@ -283,10 +288,10 @@ const pos=e=>{const b=cv.getBoundingClientRect();return[e.clientX-b.left,e.clien
 const toMap=([x,y])=>[(x-view.x)/view.s,(y-view.y)/view.s];
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 // Your own drawings are picked before someone else's in the same spot.
-function hit(p){ctx.save();ctx.setTransform(1,0,0,1,0,0);let f=null;const a=[...plan.shapes.filter(s=>!own(s)),...plan.shapes.filter(own)];for(let i=a.length-1;i>=0&&!f;i--){const s=a[i];if(!visible(s)||!active(s))continue;ctx.lineWidth=(isMark(s)?0:s.w)+14/view.s;const o=path(s);if(ctx.isPointInStroke(o,...p)||isMark(s)&&ctx.isPointInPath(o,...p))f=s}ctx.restore();return f}
+function hit(p){ctx.save();ctx.setTransform(1,0,0,1,0,0);let f=null;const a=[...plan.shapes.filter(s=>!own(s)),...plan.shapes.filter(own)];for(let i=a.length-1;i>=0&&!f;i--){const s=a[i];if(!visible(s)||!active(s))continue;ctx.lineWidth=(isMark(s)?0:s.w)+14/view.s;const o=path(s);if(ctx.isPointInStroke(o,...p)||isMark(s)&&ctx.isPointInPath(box(s),...p))f=s}ctx.restore();return f}
 // The toolbar shows the look of the drawing you picked.
 const adopt=s=>{Object.assign(opt,{color:s.c,width:s.w});if(s.type==='icon')opt.icon=s.ic;if(!isMark(s)){opt.style=s.style;if(s.c2)opt.color2=s.c2}};
-function reach(s){if(isMark(s)){const[x,y,w,h]=frame(s);return[[x,y],[x+w,y+h]]}const d=s.type==='circle'?s.r:0;return s.pts.flatMap(p=>[[p[0]-d,p[1]-d],[p[0]+d,p[1]+d]])}
+function reach(s){if(isMark(s)){const[x,y,w,h]=frame(s);return[[x,y],[x+w,y+h],...(isGun(s)?[aim(s)]:[])]}const d=s.type==='circle'?s.r:0;return s.pts.flatMap(p=>[[p[0]-d,p[1]-d],[p[0]+d,p[1]+d]])}
 const inside=(s,a,b)=>reach(s).every(p=>[0,1].every(i=>p[i]>=Math.min(a[i],b[i])&&p[i]<=Math.max(a[i],b[i])));
 const cancelDrag=()=>{if(drag&&drag.m){plan.shapes=JSON.parse(drag.before);sel=[]}drag=null};
 cv.onpointerdown=e=>{const q=pos(e),p=toMap(q);cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,q);
@@ -316,19 +321,22 @@ cv.onpointermove=e=>{const q=pos(e);if(ptrs.has(e.pointerId))ptrs.set(e.pointerI
   if(!drag)return;const p=toMap(q);
   if(drag.pan){fitted=false;view={...drag.v,x:drag.v.x+q[0]-drag.pan[0],y:drag.v.y+q[1]-drag.pan[1]}}
   else if(drag.neu){const s=drag.neu;
-    if(isMark(s))s.pts=[p];
+    if(isGun(s)){if(dist(q,drag.q)>5)s.pts=[s.pts[0],aimed(s.pts[0],e.shiftKey?snap45(s.pts[0],p):p)]}
+    else if(isMark(s))s.pts=[p];
     else if(s.type==='circle'){if(dist(q,drag.q)>5)s.r=Math.max(8,dist(p,s.pts[0]))}
     else if(s.type==='free'){for(const v of e.getCoalescedEvents?.()||[e]){const t=toMap(pos(v));if(dist(t,s.pts.at(-1))>4)s.pts.push(t)}}
     else s.pts[1]=e.shiftKey?snap45(s.pts[0],p):p}
   else if(drag.box){drag.to=p;sel=plan.shapes.filter(s=>own(s)&&visible(s)&&active(s)&&(drag.keep.has(s.id)||inside(s,drag.box,p)))}
   else{if(!drag.moved&&dist(q,drag.q)<3)return;drag.moved=true;const{i}=drag,{s}=drag.m[0],dx=p[0]-drag.p[0],dy=p[1]-drag.p[1];
     if(i<0)for(const{s,o}of drag.m)s.pts=o.pts.map(a=>[a[0]+dx,a[1]+dy]);
-    else if(s.type==='circle')s.r=Math.max(8,dist(p,s.pts[0]));else s.pts[i]=p}
+    else if(s.type==='circle')s.r=Math.max(8,dist(p,s.pts[0]));else if(isGun(s))s.pts=[s.pts[0],aimed(s.pts[0],e.shiftKey?snap45(s.pts[0],p):p)];else s.pts[i]=p}
   draw()};
+// A cone never gets so short that it hides under its name.
+const aimed=(a,b)=>{const l=dist(a,b);return l>=40?b:l?[a[0]+(b[0]-a[0])/l*40,a[1]+(b[1]-a[1])/l*40]:[a[0],a[1]-40]};
 const snap45=(a,b)=>{const t=Math.round(Math.atan2(b[1]-a[1],b[0]-a[0])/(Math.PI/4))*Math.PI/4,l=dist(a,b);return[a[0]+Math.cos(t)*l,a[1]+Math.sin(t)*l]};
 cv.onpointerup=e=>{ptrs.delete(e.pointerId);if(pinch){if(!ptrs.size)pinch=null;return}
   const d=drag;drag=null;if(!d||d.pan)return;
-  if(d.neu){const s=d.neu;if(s.type==='text'){write(s);return draw()}if(s.type==='icon');else if(s.type==='circle'){if(!s.r)s.r=112}else if(s.type==='free'?s.pts.length<2:dist(...s.pts)<6)return draw();
+  if(d.neu){const s=d.neu;if(s.type==='text'){write(s);return draw()}if(isGun(s))s.pts=[s.pts[0],aim(s)];else if(s.type==='icon');else if(s.type==='circle'){if(!s.r)s.r=112}else if(s.type==='free'?s.pts.length<2:dist(...s.pts)<6)return draw();
     place(s)}
   else if(d.box){if(sel.length===1)adopt(sel[0]);ui()}
   else if(!d.moved){if(d.one){sel=plan.shapes.filter(s=>s.id===d.one);ui()}}
@@ -420,8 +428,8 @@ function ui(){
   seg($('toolset'),TOOLS,opt.tool,setTool);seg($('styles'),STYLES,opt.style,v=>restyle('style',v,'style'));
   swatches($('colors'),opt.color,v=>restyle('color',v,'c'));swatches($('colors2'),opt.color2,v=>restyle('color2',v,'c2'));const plain=['text','icon'].includes(opt.tool)||sel.length===1&&isMark(sel[0]);$('styles').hidden=plain;$('colors2').hidden=plain||opt.style!=='two';
   $('width').value=opt.width;
-  const pickIcon=opt.tool==='icon'||sel.length===1&&sel[0].type==='icon'&&own(sel[0]);$('icons').hidden=!pickIcon;if(pickIcon)$('icons').replaceChildren(...Object.keys(ICONS).map(ic=>{const v=el('canvas',{width:52,height:52}),x=v.getContext('2d');x.scale(2,2);x.beginPath();x.rect(0,0,26,26);x.clip();emblem(x,{ic,c:opt.color,w:.7,pts:[[13,13]]});
-    return el('button',{'aria-pressed':opt.icon===ic,onclick:()=>{opt.icon=ic;if(sel.length===1&&sel[0].type==='icon'&&own(sel[0]))edit(()=>{sel[0].ic=ic});save();ui()}},v,ICONS[ic][0])}));
+  const pickIcon=opt.tool==='icon'||sel.length===1&&sel[0].type==='icon'&&own(sel[0]);$('icons').hidden=!pickIcon;if(pickIcon)$('icons').replaceChildren(...Object.keys(ICONS).map(ic=>{const v=el('canvas',{width:52,height:52}),x=v.getContext('2d');x.scale(2,2);emblem(x,{type:'icon',ic,c:opt.color,w:ic==='mines'?15:1.6,pts:ic==='mines'?[[13,13]]:[[13,24],[13,3]]},true);
+    return el('button',{title:ic==='mines'?'Click the map to place mines':'Press where the gun stands and drag to aim','aria-pressed':opt.icon===ic,onclick:()=>{opt.icon=ic;const q=sel.length===1&&own(sel[0])&&sel[0];if(q&&q.type==='icon'&&q.ic!==ic)edit(()=>{q.ic=ic;q.pts=isGun(q)?[q.pts[0],aim(q)]:[q.pts[0]]});save();ui()}},v,ICONS[ic])}),...(opt.icon==='mines'?[]:[el('span',{className:'note',textContent:'Drag to aim'})]));
   cv.style.cursor=opt.tool==='select'?'default':opt.tool==='pan'?'grab':'crosshair';bar()}
 // In a step, Clear leaves the other steps and what shows in every step.
 const clears=s=>own(s)&&(!cur()||s.st===cur());
@@ -477,14 +485,14 @@ function open(m){map=m;opt.mode=m.mode;sel=[];drag=null;pickFirst();
 // Whatever a file or link holds, only valid drawings come through.
 function clean(s,ids){const n=(v,a,b)=>{if(typeof v!=='number'||!Number.isFinite(v))throw 0;return Math.min(b,Math.max(a,v))},col=v=>/^#[0-9a-f]{6}$/i.test(v)?v:'#ffffff',type=s.type;
   if(!TYPES.includes(type)||!Array.isArray(s.pts))throw 0;const pts=s.pts.slice(0,4000).map(p=>[n(p[0],-3e3,4e3),n(p[1],-3e3,4e3)]),o={type,c:col(s.c),c2:col(s.c2),w:n(s.w,1,30),style:STYLES.some(t=>t[0]===s.style)&&!isMark(s)?s.style:'solid',r:n(s.r||0,0,3e3),pts,id:uid()};
-  if(pts.length<(type==='circle'||isMark(s)?1:2))throw 0;if(isMark(s))pts.length=1;if(type==='icon'){if(!Object.hasOwn(ICONS,s.ic))throw 0;o.ic=s.ic}
+  if(pts.length<(type==='circle'||isMark(s)?1:2))throw 0;if(type==='icon'){if(!Object.hasOwn(ICONS,s.ic))throw 0;o.ic=s.ic}if(isMark(s))pts.length=isGun(s)?Math.min(2,pts.length):1;
   if(type==='text'){o.txt=String(s.txt??'').replace(/\s+/g,' ').trim().slice(0,60);if(!o.txt)throw 0}
   if(ids?.has(s.st))o.st=s.st;return o}
 const cleanSteps=a=>{const seen=new Set();return(Array.isArray(a)?a:[]).slice(0,12).filter(s=>typeof s?.id==='string'&&/^[a-z0-9]{6,40}$/.test(s.id)&&!seen.has(s.id)&&seen.add(s.id)).map(s=>({id:s.id,name:String(s.name??'').slice(0,40)}))};
 function planFile(p){return new Blob([JSON.stringify({app:'coh3-tactics',v:1,map:p.map,name:p.name,steps:stepsOf(p),shapes:p.shapes.map(({id,by,...s})=>s)})],{type:'application/json'})}
 $('fsave').onclick=()=>{if(!plan.shapes.length)return say('Draw something first, then you can save it as a file');download(planFile(plan),'json');say('Plan saved as a file in your downloads. Open file brings it back')};
 $('fopen').onclick=()=>{const i=el('input',{type:'file',accept:'.json,application/json',onchange:()=>i.files[0]&&openFile(i.files[0])});i.click()};
-async function openFile(f){let d,m,a,st;try{if(f.size>3e6)throw 0;d=JSON.parse(await f.text());m=MAPS.find(m=>m.id===d.map);if(d.app!=='coh3-tactics'||!m||!Array.isArray(d.shapes))throw 0;if(d.v!==1)return say('That file is from a newer version of the app');st=cleanSteps(d.steps);const ids=new Set(st.map(s=>s.id));a=d.shapes.slice(0,500).map(s=>clean(s,ids))}
+async function openFile(f){let d,m,a,st;try{if(f.size>3e6)throw 0;d=JSON.parse(await f.text());m=MAPS.find(m=>m.id===d.map);if(d.app!=='coh3-tactics'||!m||!Array.isArray(d.shapes))throw 0;if(d.v!==1)return say('That file is from a newer version of the app');st=cleanSteps(d.steps);const ids=new Set(st.map(s=>s.id));a=d.shapes.filter(s=>s?.ic!=='bunker').slice(0,500).map(s=>clean(s,ids))}
   catch{return say('That is not a plan file from this app, or it is damaged')}
   open(m);plan=draft(m,String(d.name||'Opened plan').trim()||'Opened plan',a,st);sel=[];save();ui();say(PUB?'Plan opened as your own copy':'Plan opened as your own copy. Press Save to share it')}
 
