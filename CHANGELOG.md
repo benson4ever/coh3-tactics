@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 - MINOR (1.1.0): a new feature, everything existing still works
 - MAJOR (2.0.0): a big change, such as the public version
 
+## [2.6.0] - 2027-01-01
+
+- Choose start position A or B instead of a colour. You are always blue, at the bottom or on the left, and the enemy is red
+- On maps where red used to be at the bottom, the bottom start is now blue. Drawings are unchanged
+
 ## [2.5.0] - 2027-01-01
 
 - The public version gets everything from 2.2.0 to 2.4.0: choosing your side, MG and AT cones, mines, and copy and paste

@@ -28,7 +28,7 @@ await P.js(load('Fuel first, then push',steps,[...[ring(Y,366,895,38),ring(G,356
 await P.js(`goStep('steptwo2')`);await wait(700);await P.shot('steps');
 const token=await P.js(`$('vlink').click();await new Promise(r=>setTimeout(r,300));[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Make link').click();await new Promise(r=>setTimeout(r,700));document.querySelector('dialog').close();return plan.share.token`);
 const V=await tab(O+'/v/'+token,390,700,true);await V.js(`goStep('steptwo2')`);await wait(700);await V.shot('view-only-phone');
-await P.js(load('Fuel first',[],[...mine.Kurt,...mine.Steven,...enemy]));await P.js(`await pickSide(1);$('msg').textContent=''`);await wait(700);await P.shot('side');await P.js(`await pickSide(0)`);
+await P.js(load('Start from B',[],[arrow(B,[885,335],[735,712]),ring(B,696,783,66),text(B,690,690,'Take the bridge'),arrow(Y,[865,205],[565,455]),ring(Y,501,489,66),text(Y,500,400,'Hold the middle'),s('icon',Y,[[440,520],[290,610]],{ic:'mg'}),arrow(R,[150,815],[350,620],{style:'dash'}),arrow(R,[250,900],[590,820],{style:'dash'})]));await P.js(`await pickSpot(1);$('msg').textContent=''`);await wait(700);await P.shot('side');await P.js(`await pickSpot(0)`);
 // Then a session with the others.
 await P.js(load('4v4 opening',[],[...mine.Bob,...enemy]));
 await P.js(`$('session').click();await new Promise(r=>setTimeout(r,400));document.querySelector('dialog .field input').value='Bob';[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Start with a copy of this plan').click()`);await wait(2500);

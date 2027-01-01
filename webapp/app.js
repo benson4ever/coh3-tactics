@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='2.5.0';
+const VERSION='2.6.0';
 // The public version has no login. Plans live in this browser until they are brought into a session.
 const PUB=document.documentElement.classList.contains('public'),solo=()=>PUB&&!room&&!viewing;
 const $=id=>document.getElementById(id), MAPS=window.MAPS, MODES=['1v1','2v2','3v3','4v4'];
@@ -111,7 +111,7 @@ async function sync(first){if(solo()||drag||busy||viewing||leaving)return;let l;
 let inbox=[];
 function drain(){if(busy||wide||!inbox.length)return;const got=inbox;inbox=[];let fresh=false;
   for(const m of got){const p=all.find(p=>p.id===(m.gone||m.plan.id));if(m.gone){if(p){leave(p);fresh=true}continue}
-    const rev=p&&p.rev,turn=!!p?.turn;fresh||=!p;take(m.plan,p);if(p&&p===plan&&p.turn!==turn)say(`The map was turned: ${SIDES[home()]} is now your side`);if(p&&p===plan&&m.plan.rev>rev&&m.plan.savedBy&&m.plan.savedBy!==me?.id)say('Updated by '+nameOf(m.plan.savedBy))}
+    const rev=p&&p.rev,turn=!!p?.turn;fresh||=!p;take(m.plan,p);if(p&&p===plan&&p.turn!==turn)say(`You now start at position ${SPOTS[+p.turn]}`);if(p&&p===plan&&m.plan.rev>rev&&m.plan.savedBy&&m.plan.savedBy!==me?.id)say('Updated by '+nameOf(m.plan.savedBy))}
   if(!map)return;if(!plan){drag=null;pickFirst()}
   // An untouched empty plan gives way to the first real one on this map, so everyone lands in the same plan.
   if(fresh&&plan.auto&&!plan.id&&!dirty(plan)&&!drag&&(room||mine(map).filter(p=>p.id).length===1)){const t=tabs(map)[0];if(t.id){plan=t;sel=[];say(`${nameOf(t.savedBy)} started "${t.name}"`)}}save();bar();if(fresh)list()}
@@ -200,14 +200,14 @@ function stepBar(){const box=$('steps'),a=stepsOf(plan),c=cur();box.hidden=!a.le
       ...(c?[el('label',{className:'chk',title:'Show the drawings of earlier steps, faded'},el('input',{type:'checkbox',checked:opt.trail,onchange:e=>{opt.trail=e.target.checked;save();draw()}}),'Earlier steps'),...(ro()?[]:[el('button',{className:'btn',textContent:'Name step',onclick:renameStep}),el('button',{className:'btn',textContent:'Delete step',onclick:deleteStep})])]:[])));
   box.querySelector('.tabs').scrollLeft=old}
 
-/* ---------- your side ----------
-   A plan can be looked at from either team's side (turn). Everyone in the plan sees the same side.
+/* ---------- start position ----------
+   Position A is the start at the bottom of the map as it comes, B is the other one: then the map is turned (turn).
+   You are always blue and the enemy red. Everyone in the plan has the same position.
    Drawings keep their place on the map: only the picture is turned half way round, and words and symbols stay upright. */
-const SIDES=['Blue','Red'];
+const SPOTS=['A','B'];
 // The team at the bottom when the map is not turned. Where both start at the same height, the one on the left.
 function lower(m){const a=[0,1].map(t=>{const q=m.points.filter(p=>p.k==='starting_position'&&p.s%2===t);return q.length?['x','y'].map(k=>q.reduce((n,p)=>n+p[k],0)/q.length):null});if(!a[0]||!a[1])return{team:0,level:false};
   const level=Math.abs(a[0][1]-a[1][1])<.2;return{team:+(level?a[1][0]<a[0][0]:a[1][1]>a[0][1]),level}}
-const home=()=>lower(map).team^(plan.turn?1:0);
 // turned is what is on the screen now. It waits while something is being drawn or moved.
 let turned=false,turnedMap=null;
 function face(){const want=!!plan?.turn;if(want===turned&&turnedMap===map||drag||pinch)return;const[W,Hh]=dims(map);
@@ -216,10 +216,10 @@ function face(){const want=!!plan?.turn;if(want===turned&&turnedMap===map||drag|
 const turnCanvas=c=>{if(turned){const[W,Hh]=dims(map);c.translate(W,Hh);c.scale(-1,-1)}};
 const upright=(c,x,y)=>{if(turned){c.translate(x,y);c.scale(-1,-1);c.translate(-x,-y)}};
 const onScreen=([x,y])=>{if(turned){const[W,Hh]=dims(map);x=W-x;y=Hh-y}return[x*view.s+view.x,y*view.s+view.y]};
-async function pickSide(t){const p=plan,turn=t!==lower(map).team;if(ro()||drag||!!p.turn===turn)return;for(let n=0;busy&&n<100;n++)await new Promise(r=>setTimeout(r,50));if(!all.includes(p))return;
+async function pickSpot(i){const p=plan,turn=i===1;if(ro()||drag||!!p.turn===turn)return;for(let n=0;busy&&n<100;n++)await new Promise(r=>setTimeout(r,50));if(!all.includes(p))return;
   if(p.id)await run(async()=>{const j=await api('PATCH',p.id,{turn});if(j)p.turn=!!j.plan.turn});else{p.turn=turn;save();ui()}}
-function sideBar(){const{level}=lower(map),h=home(),lock=ro();$('side').hidden=!!viewing;$('side').replaceChildren(el('span',{textContent:'Your side'}),...SIDES.map((n,t)=>{const i=el('i');i.style.background=TEAM[t];
-  return el('button',{'aria-pressed':h===t,disabled:lock,title:`Turn the map so ${n.toLowerCase()} starts ${level?'on the left':'at the bottom'}${plan.id?', for everyone in this plan':''}`,onclick:()=>pickSide(t)},i,n)}))}
+function sideBar(){const{level}=lower(map),now=+!!plan.turn,lock=ro();$('side').hidden=!!viewing;$('side').replaceChildren(el('span',{textContent:'Start position'}),...SPOTS.map((n,i)=>
+  el('button',{textContent:n,'aria-pressed':now===i,disabled:lock,title:(now===i?`You start here, in blue ${level?'on the left':'at the bottom'}`:`Start where red is now. The map turns, and you are blue ${level?'on the left':'at the bottom'}`)+(plan.id?'. The same for everyone in this plan':''),onclick:()=>pickSpot(i)})))}
 
 /* ---------- drawing ---------- */
 // Text is sized by the same slider as line width. frame() is the box around it: left, top, width, height.
@@ -255,13 +255,13 @@ function shape(c,s){if(isText(s))return letters(c,s);if(s.type==='icon')return v
   if(s.style==='two'){c.strokeStyle=s.c2;c.lineDashOffset=d[0];c.stroke(p)}
   if(s.type==='arrow'){const[a,b]=s.pts,t=Math.atan2(b[1]-a[1],b[0]-a[0]),h=head(s);c.setLineDash([]);c.fillStyle=s.c;c.translate(...b);c.rotate(t);c.beginPath();c.moveTo(0,0);c.lineTo(-h,h*.5);c.lineTo(-h,-h*.5);c.fill()}
   c.restore()}
-function scene(c){const[W,H]=dims(map);
+function scene(c){const[W,H]=dims(map),us=lower(map).team^(turned?1:0);
   c.fillStyle='#4a4038';c.fillRect(0,0,W,H);
   if(img&&img.complete&&img.naturalWidth){c.imageSmoothingQuality='high';if(map.rot){c.save();c.translate(0,H);c.rotate(-Math.PI/2);c.drawImage(img,0,0,H,W);c.restore()}else c.drawImage(img,0,0,W,H)}
   if(opt.sectors){c.save();c.lineWidth=2;c.strokeStyle='rgba(255,255,255,.75)';c.shadowColor='#000';c.shadowBlur=3;c.beginPath();for(const r of map.sectors){r.forEach(([x,y],i)=>i?c.lineTo(x*W,y*H):c.moveTo(x*W,y*H));c.closePath()}c.stroke();c.restore()}
   if(opt.icons)for(const p of [...map.points].sort((a,b)=>(a.k==='victory')-(b.k==='victory'))){const x=p.x*W,y=p.y*H;
     c.save();upright(c,x,y);c.textAlign='center';c.textBaseline='middle';
-    if(p.k==='starting_position'){c.beginPath();c.arc(x,y,19,0,7);c.fillStyle=TEAM[p.s%2];c.fill();c.lineWidth=1.5;c.strokeStyle='#fff';c.stroke();c.fillStyle='#fff';c.font='700 21px "Segoe UI",Arial,sans-serif';c.fillText((p.s>>1)+1,x,y+1)}
+    if(p.k==='starting_position'){c.beginPath();c.arc(x,y,19,0,7);c.fillStyle=TEAM[p.s%2===us?0:1];c.fill();c.lineWidth=1.5;c.strokeStyle='#fff';c.stroke();c.fillStyle='#fff';c.font='700 21px "Segoe UI",Arial,sans-serif';c.fillText((p.s>>1)+1,x,y+1)}
     else{const i=icons[p.k],z=(p.k==='victory'?50:42)*(SCALE[p.t]||1);
       if(i.naturalWidth){c.shadowColor='#000';c.shadowBlur=6;const q=z/Math.max(i.naturalWidth,i.naturalHeight);c.drawImage(i,x-i.naturalWidth*q/2,y-i.naturalHeight*q/2,i.naturalWidth*q,i.naturalHeight*q);c.shadowBlur=0}
       if(opt.values&&p.i){c.font='700 17px "Segoe UI",Arial,sans-serif';c.lineWidth=4;c.strokeStyle='#000';c.fillStyle='#fff';c.lineJoin='round';const t='+'+Math.round(p.i);c.strokeText(t,x,y+z*.62);c.fillText(t,x,y+z*.62)}}

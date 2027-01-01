@@ -158,6 +158,5 @@ dialog input[type=checkbox]{width:auto}
 #side{position:absolute;right:12px;top:12px;align-items:center;background:var(--raise)}
 #side[hidden]{display:none}
 #side span{padding:0 10px;color:var(--dim);font-size:13px}
-#side button{display:flex;align-items:center;gap:6px}
-#side i{width:12px;height:12px;border-radius:50%;border:1.5px solid #fff}
+#side button{min-width:38px;font-weight:700}
 @media(max-width:760px){#side span{display:none}}
