@@ -24,4 +24,11 @@ ok('pointers work in it',(await f('POST','live',{plan:'empty1',x:1,y:2},K)).j.n=
 const ic=(id,k)=>circle(id,100,{type:'icon',ic:k});r=await f('PUT','plans/empty1',{map:'steppe_8p',name:'Empty',shapes:['mg','at','mines','bunker'].map((k,i)=>({...ic('icontest'+i,k),...(i<2?{pts:[[1,2],[3,4]]}:{})})),steps:[],rev:1},K);ok('icons are kept with their aim, the old bunker is dropped',r.s===200&&r.j.plan.shapes.map(x=>x.ic).join()==='mg,at,mines'&&r.j.plan.shapes[0].pts.length===2,r);
 ok('mines have one point',(await f('PUT','plans/empty1',{map:'steppe_8p',name:'Empty',shapes:[{...ic('icontest9','mines'),pts:[[1,2],[3,4]]}],steps:[],rev:2},K)).s===400);
 for(const k of['tank','__proto__',null,{a:1}])ok('unknown icon refused: '+JSON.stringify(k),(await f('PUT','plans/empty1',{map:'steppe_8p',name:'Empty',shapes:[ic('icontest9',k)],steps:[],rev:2},K)).s===400);
+// 2.4.0: your side
+const E2=await ear(s.U,B),b4=(await f('GET','plans',null,K)).j.plans.find(p=>p.id==='empty1');ok('a plan is not turned at first',!('turn'in b4));
+r=await f('PATCH','plans/empty1',{turn:true},B);await wait(80);ok('the other person can turn it, and everyone is told',r.s===200&&r.j.plan.turn===true&&E2.t.includes('"turn":true'),r);E2.stop();
+ok('turning changes no drawing, number or date',JSON.stringify({...r.j.plan,turn:undefined})===JSON.stringify(b4));
+r=await f('PUT','plans/empty1',{map:'steppe_8p',name:'Empty',shapes:b4.shapes,steps:[],rev:b4.rev},K);ok('drawing keeps the side',r.s===200&&r.j.plan.turn===true,r);
+r=await f('PUT','plans/turned1',{map:'steppe_8p',name:'T2',shapes:[],steps:[],turn:true,rev:0},K);ok('a new plan can start turned',r.j.plan.turn===true);
+r=await f('PATCH','plans/turned1',{turn:'x'},K);ok('anything else means not turned',r.j.plan.turn===false);
 ok.end(s);

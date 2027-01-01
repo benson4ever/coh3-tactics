@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 - MINOR (1.1.0): a new feature, everything existing still works
 - MAJOR (2.0.0): a big change, such as the public version
 
+## [2.4.0] - 2027-01-01
+
+- Choose your side: the map turns so your base is at the bottom, for everyone in the plan or session
+- Drawings keep their place on the map, and words, numbers and symbols stay upright. Saved plans look as before until someone picks a side
+
 ## [2.3.0] - 2026-12-31
 
 - MG and AT are a small name with the 45 degree cone they cover: dotted for MG, a full line for AT. Drag to aim

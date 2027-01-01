@@ -155,3 +155,9 @@ dialog input[type=checkbox]{width:auto}
 #icons canvas{width:26px;height:26px}
 @media(max-width:760px){#icons{flex-wrap:wrap;flex-shrink:1}}
 #icons .note{align-self:center;margin:0 10px}
+#side{position:absolute;right:12px;top:12px;align-items:center;background:var(--raise)}
+#side[hidden]{display:none}
+#side span{padding:0 10px;color:var(--dim);font-size:13px}
+#side button{display:flex;align-items:center;gap:6px}
+#side i{width:12px;height:12px;border-radius:50%;border:1.5px solid #fff}
+@media(max-width:760px){#side span{display:none}}

@@ -57,6 +57,8 @@ const bad=(code,error)=>Object.assign(Error(error),{code});
 const num=(v,a,b)=>{if(typeof v!=='number'||!Number.isFinite(v))throw bad(400,'Bad number');return Math.round(Math.min(b,Math.max(a,v))*10)/10};
 const col=v=>{if(!/^#[0-9a-f]{6}$/i.test(v))throw bad(400,'Bad colour');return v};
 const name=v=>{v=String(v??'').trim().slice(0,40);if(!v)throw bad(400,'Name is missing');return v};
+// Which team's side a plan is looked at from. Left out when the map is not turned, so older plans stay as they are.
+const turn=v=>v===true?{turn:true}:{};
 const STEP={test:v=>typeof v==='string'&&/^[a-z0-9]{6,40}$/.test(v)},label=v=>typeof v==='string'?v.replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,40):'';
 function steps(a){const seen=new Set();if(!Array.isArray(a)||a.length>12)throw bad(400,'Bad steps');return a.map(s=>{if(!STEP.test(s?.id)||seen.has(s.id))throw bad(400,'Bad steps');seen.add(s.id);return{id:s.id,name:label(s.name)}})}
 // A drawing whose step is gone shows in every step.
@@ -140,7 +142,7 @@ function greet(q,b){quota(q,'seen',120);const d=today(),k=sha(salt+ipOf(q)+' '+(
 function newRoom(q,b){const u=who(q);if(!u&&!PUBLIC)throw bad(401,'Sign in first');const t=u?null:guestToken(q),me=u?{id:u.id,name:u.name,u:u.id}:guest(guestName(b.name),t);
   if([...rooms.values()].filter(x=>hosted(x,me)).length>=3)throw bad(400,'You already have 3 sessions. End one first');if(rooms.size>=(PUBLIC?200:20))throw bad(507,'Too many sessions right now. Try again later');quota(q,'room',PUBLIC?10:60);
   const x=furnish({id:randomBytes(16).toString('hex'),code:newCode(),host:me.id,locked:false,made:Date.now(),plans:{},members:[]});
-  if(b.plan){const st=steps(b.plan.steps??[]),id=sid();x.plans[id]={id,map:mapId(b.plan.map),name:name(b.plan.name),star:false,std:false,savedBy:me.id,steps:st,shapes:settle(shapes(b.plan.shapes,me.id),st),rev:1,updated:Date.now()}}
+  if(b.plan){const st=steps(b.plan.steps??[]),id=sid();x.plans[id]={id,map:mapId(b.plan.map),name:name(b.plan.name),...turn(b.plan.turn),star:false,std:false,savedBy:me.id,steps:st,shapes:settle(shapes(b.plan.shapes,me.id),st),rev:1,updated:Date.now()}}
   rooms.set(x.id,x);sit(x,me);tally('sessions');return[{id:x.id,code:x.code},t&&cookie(t,30*DAY/1000,GUEST)]}
 function join(q,b){const k='join '+ipOf(q);if((fails.get(k)||0)>=15)throw bad(429,'Too many wrong codes. Try again in 10 minutes');
   const code=String(b.code??'').toUpperCase().replace(/[^A-Z0-9]/g,''),x=[...rooms.values()].find(x=>x.code===code);if(!x){fails.set(k,(fails.get(k)||0)+1);throw bad(404,'No session has that code. It may have ended, or the host changed the code')}
@@ -172,7 +174,7 @@ function shared(t){if(!PUBLIC||typeof t!=='string'||!HEX.test(t))return null;con
 function share(q,b){let t=b.token,key=b.key,fresh=false;
   if(t!==undefined){const o=shared(t);if(!o||typeof key!=='string'||!same(o.key,sha(key)))throw bad(404,'This link no longer exists');pace({id:'share'},{id:sha(t)},'save',5);if(b.off===true){hold(shareFile(t),0);fs.rmSync(shareFile(t),{force:true});return{token:null}}}
   else{quota(q,'share',30);if(held.size>=50000)throw bad(507,'Too many links right now. Try again later');t=randomBytes(32).toString('hex');key=randomBytes(32).toString('hex');fresh=true}
-  const p=b.plan||{},st=steps(p.steps??[]),o={key:sha(key),map:mapId(p.map),name:name(p.name),steps:st,shapes:settle(shapes(p.shapes,null),st)},n=JSON.stringify(o).length;
+  const p=b.plan||{},st=steps(p.steps??[]),o={key:sha(key),map:mapId(p.map),name:name(p.name),...turn(p.turn),steps:st,shapes:settle(shapes(p.shapes,null),st)},n=JSON.stringify(o).length;
   if(n>5e5)throw bad(413,'This plan is too large to share');if(heldSize+n>2e9)throw bad(507,'Too many links right now. Try again later');put(shareFile(t),o);hold(shareFile(t),n);if(fresh)tally('links');return{token:t,key}}
 const opened=t=>{const f=shareFile(t);try{if(Date.now()-fs.statSync(f).mtimeMs>DAY)fs.utimesSync(f,new Date(),new Date())}catch{}};
 if(PUBLIC)setInterval(()=>{for(const f of held.keys())try{if(Date.now()-fs.statSync(f).mtimeMs>90*DAY){fs.rmSync(f);hold(f,0)}}catch{hold(f,0)}},+process.env.SWEEP||36e5).unref();
@@ -191,7 +193,7 @@ function viewLink(sp,id,b){let t=Object.keys(views).find(t=>views[t].space===sp.
   if(b.on===true&&!t){if(Object.keys(views).length>=5000)throw bad(507,'Too many links');t=randomBytes(32).toString('hex');views[t]={space:sp.id,plan:id};put(VIEWS,views)}
   if(b.on===false&&t){dropViews(v=>v.space===sp.id&&v.plan===id);t=null}return{token:t}}
 function view(q,b){const k='view '+ipOf(q),p=seen(b.token);if((fails.get(k)||0)>=30)throw bad(429,'Try again in 10 minutes');if(!p){fails.set(k,(fails.get(k)||0)+1);throw bad(404,'This link has been turned off, or the plan was deleted')}
-  const o={map:p.map,name:p.name,steps:p.steps||[],shapes:p.shapes.map(({by,...s})=>s)},tag=sha(JSON.stringify(o)).slice(0,16);if(PUBLIC&&HEX.test(b.token))opened(b.token);return b.tag===tag?[{same:true}]:[{...o,tag},!PUBLIC&&cookie(b.token,DAY/1000,VIEW)]}
+  const o={map:p.map,name:p.name,...turn(p.turn),steps:p.steps||[],shapes:p.shapes.map(({by,...s})=>s)},tag=sha(JSON.stringify(o)).slice(0,16);if(PUBLIC&&HEX.test(b.token))opened(b.token);return b.tag===tag?[{same:true}]:[{...o,tag},!PUBLIC&&cookie(b.token,DAY/1000,VIEW)]}
 // Asked before any file is served: people of the team, of a session, and those with a view-only link.
 const guestIn=q=>{const k=guestKey(q);return!!k&&[...rooms.values()].some(x=>x.members.some(m=>m.k===k&&!m.out&&!m.left))};
 const allowed=q=>!!who(q)||guestIn(q)||!!seen(token(q,VIEW));
@@ -211,9 +213,9 @@ async function plansApi(sp,me,path,q){const room=sp!==team,plans=sp.plans;
   if(q.method==='PUT'){const map=mapId(b.map);let s=shapes(b.shapes,me.id);const st=old?old.steps||[]:steps(b.steps??[]);if(old)s=guard(old,s,me.id);s=settle(s,st);
     if(room&&Object.values(plans).reduce((n,p)=>n+(p.id===id?0:JSON.stringify(p.shapes).length),JSON.stringify(s).length)>(PUBLIC?1e6:2e6))throw bad(507,'This session is full of drawings. Delete a plan first');
     if(old){if(b.rev!==old.rev)throw Object.assign(bad(409,'Someone else saved this plan first'),{plan:old});note(old,s,me.id,b.keep===true);plans[id]={...old,shapes:s,savedBy:me.id,rev:old.rev+1,updated:Date.now()}}
-    else{if(b.rev)throw bad(410,'This plan was deleted');if(Object.keys(plans).length>=(room?40:3000))throw bad(507,'Too many plans');plans[id]={id,map,name:name(b.name),star:false,std:false,savedBy:me.id,steps:st,shapes:s,rev:1,updated:Date.now()}}}
+    else{if(b.rev)throw bad(410,'This plan was deleted');if(Object.keys(plans).length>=(room?40:3000))throw bad(507,'Too many plans');plans[id]={id,map,name:name(b.name),...turn(b.turn),star:false,std:false,savedBy:me.id,steps:st,shapes:s,rev:1,updated:Date.now()}}}
   else if(!old)throw bad(410,'This plan was deleted');
-  else if(q.method==='PATCH'){const c={};if('star'in b)c.star=b.star===true;if('name'in b)c.name=name(b.name);if('step'in b){Object.assign(c,restep(old,b.step,me.id));if(c.shapes)note(old,c.shapes,me.id,true)}plans[id]={...old,...c}}
+  else if(q.method==='PATCH'){const c={};if('star'in b)c.star=b.star===true;if('name'in b)c.name=name(b.name);if('turn'in b)c.turn=b.turn===true;if('step'in b){Object.assign(c,restep(old,b.step,me.id));if(c.shapes)note(old,c.shapes,me.id,true)}plans[id]={...old,...c}}
   else if(q.method==='DELETE'){if(old.std)throw bad(403,'Standard plans cannot be deleted');if(old.shapes.some(s=>s.by&&s.by!==me.id))throw bad(403,'Others have drawn on this plan, so it cannot be deleted');if(!room)log('deleted',old,me.id);delete plans[id];dropViews(v=>v.space===sp.id&&v.plan===id)}
   else throw bad(405,'Not allowed');
   sp.save();tell(sp,plans[id]?{plan:plans[id]}:{gone:id});return{plan:plans[id]||null}}
