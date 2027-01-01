@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='2.4.0';
+const VERSION='2.5.0';
 // The public version has no login. Plans live in this browser until they are brought into a session.
 const PUB=document.documentElement.classList.contains('public'),solo=()=>PUB&&!room&&!viewing;
 const $=id=>document.getElementById(id), MAPS=window.MAPS, MODES=['1v1','2v2','3v3','4v4'];
@@ -67,7 +67,7 @@ const dropLegacy=p=>{for(const k in db.maps)db.maps[k]=db.maps[k].filter(q=>q.k!
 const STORE='coh3-tactics-plan-',kept=new Map();let full=false;
 const body=p=>({map:p.map,name:p.name,steps:stepsOf(p),shapes:p.shapes,...(p.turn?{turn:true}:{})}),entry=p=>({key:p.key,star:!!p.star,made:p.made,...body(p),...(p.share?{share:p.share}:{})});
 const known=p=>kept.set(p.key,{t:JSON.stringify(entry(p)),c:JSON.stringify(body(p))});
-function store(){let fresh=false,failed=false;for(const p of all){const old=kept.get(p.key);if(!old&&!dirty(p))continue;if(old&&p.share&&old.c!==JSON.stringify(body(p))){p.share.due=true;reshare(p)}
+function store(){let fresh=false,failed=false;for(const p of all){const old=kept.get(p.key);if(!old&&!dirty(p)&&!p.turn)continue;if(old&&p.share&&old.c!==JSON.stringify(body(p))){p.share.due=true;reshare(p)}
     const t=JSON.stringify(entry(p));if(old?.t===t)continue;try{localStorage.setItem(STORE+p.key,t);known(p);fresh||=!old}catch{failed=true}}
   if(failed&&!full)notice('Your plan could not be saved','The storage of this browser is full or blocked. Use Save file to keep the plan, or delete plans you no longer need.',[['OK',()=>document.querySelector('dialog.notice').remove()]]);full=failed;
   if(fresh&&map){if(!db.hint){db.hint=true;say('Saved in this browser. Use Save file to keep a copy on your computer');if(!/Firefox/.test(navigator.userAgent))navigator.storage?.persist?.().catch(()=>{})}list()}}

@@ -22,6 +22,8 @@ let html=await(await fetch(S+'/v/'+token,{headers:{host:'x'}})).text();ok('Disco
 html=await(await fetch(S+'/v/'+'0'.repeat(64))).text();ok('a dead link still opens the page',html.includes('app.js')&&!html.includes('Rush'));html=await(await fetch(S+'/')).text();ok('the start page has a preview too',html.includes('og:image')&&html.includes('app.js'));
 ok('neither link nor key is on disk',!fs.readdirSync(s.DATA+'/shares').some(n=>n.includes(token)||fs.readFileSync(s.DATA+'/shares/'+n,'utf8').includes(key)));
 await s.restart();ok('links and sessions survive a restart',(await f('POST','view',{token})).s===200&&(await f('GET',R+'plans',null,H)).s===200);
+r=await f('POST','share',{plan:{...plan,turn:true,shapes:[...plan.shapes,{...circle('aaaa0009',100),type:'icon',ic:'mg',pts:[[100,100],[200,200]]}]}});const tv=(await f('POST','view',{token:r.j.token})).j;ok('a link shows the chosen side and the cones',tv.turn===true&&tv.shapes.at(-1).ic==='mg'&&tv.shapes.at(-1).pts.length===2,tv);await f('POST','share',{...r.j,off:true});
+ok('a link of a plan that is not turned says nothing about it',!('turn'in(await f('POST','view',{token})).j));
 ok('bad plans refused',(await f('POST','share',{})).s===400&&(await f('POST','share',{plan:{...plan,map:'../x'}})).s===400);
 r=await f('POST','share',{plan:{...plan,shapes:Array.from({length:30},(_,i)=>({...circle('big'+String(i).padStart(5,'0'),1),type:'free',pts:Array.from({length:1500},(_,j)=>[j+.5,j+.5])}))}});ok('huge plans refused',r.s===413,r.s);
 const lots=[];for(let i=0;i<34;i++)lots.push((await f('POST','share',{plan},null,'7.7.7.7')).s);ok('thirty new links an hour from one address',lots.filter(x=>x===200).length===30&&lots.at(-1)===429);

@@ -18,8 +18,8 @@ const st=a=>o=>({...o,st:a}),one=st('stepone1'),two=st('steptwo2'),three=st('ste
 const mine={Bob:[arrow(Y,[215,905],[635,805]),ring(Y,696,783,62),text(Y,588,848,'Hold the bridge')],
   Bill:[arrow(G,[150,815],[440,535]),ring(G,501,489,66),text(G,658,446,'Hold the middle')],
   Kurt:[arrow(B,[125,745],[330,470]),ring(B,390,400,82,{style:'dash'}),text(B,362,520,'Fuel first')],
-  Steven:[arrow(T,[100,650],[275,285]),ring(T,325,222,66),text(T,452,208,'MG here')]};
-const enemy=[arrow(R,[870,200],[600,250],{style:'dash'}),arrow(R,[880,330],[760,690],{style:'dash'})];
+  Steven:[arrow(T,[100,650],[275,285]),ring(T,325,222,66),s('icon',T,[[330,225],[500,215]],{ic:'mg'})]};
+const enemy=[s('icon',R,[[850,470],[735,560]],{ic:'at'}),...[[770,655],[787,668],[804,681]].map(p=>s('icon',R,[p],{ic:'mines',w:9})),arrow(R,[870,200],[600,250],{style:'dash'}),arrow(R,[880,330],[760,690],{style:'dash'})];
 // Bob plans alone: a plan in steps.
 const P=await tab(O,1600,960),load=(name,steps,shapes)=>`document.querySelectorAll('dialog').forEach(d=>d.close());plan=draft(MAPS.find(m=>m.id==='powderkeg_8p'),${JSON.stringify(name)},${JSON.stringify(shapes)},${JSON.stringify(steps)});sel=[];all=[plan];db.hint=true;save();ui();list();$('msg').textContent=''`;
 const steps=[{id:'stepone1',name:'Opening caps'},{id:'steptwo2',name:'Take the middle'},{id:'stepthree3',name:'Push the bridge'}];
@@ -28,6 +28,7 @@ await P.js(load('Fuel first, then push',steps,[...[ring(Y,366,895,38),ring(G,356
 await P.js(`goStep('steptwo2')`);await wait(700);await P.shot('steps');
 const token=await P.js(`$('vlink').click();await new Promise(r=>setTimeout(r,300));[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Make link').click();await new Promise(r=>setTimeout(r,700));document.querySelector('dialog').close();return plan.share.token`);
 const V=await tab(O+'/v/'+token,390,700,true);await V.js(`goStep('steptwo2')`);await wait(700);await V.shot('view-only-phone');
+await P.js(load('Fuel first',[],[...mine.Kurt,...mine.Steven,...enemy]));await P.js(`await pickSide(1);$('msg').textContent=''`);await wait(700);await P.shot('side');await P.js(`await pickSide(0)`);
 // Then a session with the others.
 await P.js(load('4v4 opening',[],[...mine.Bob,...enemy]));
 await P.js(`$('session').click();await new Promise(r=>setTimeout(r,400));document.querySelector('dialog .field input').value='Bob';[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Start with a copy of this plan').click()`);await wait(2500);
@@ -38,5 +39,5 @@ const cookies={};for(const n of['Bill','Kurt','Steven']){const ck=cookies[n]=(aw
 await wait(800);const tidy=`all=all.filter(p=>p.id);ui();$('msg').textContent=''`;await P.js(tidy);await wait(300);await P.shot('invite');
 await P.js(`[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Start drawing').click()`);
 const live=(n,x,y,o)=>f('POST',`s/${id}/live`,{plan:cookies.plan,x,y,...o},cookies[n]);await wait(5500);
-await live('Bill',560,560);await live('Kurt',215,470);await live('Steven',215,330);await wait(900);await live('Bill',810,590,{ping:true});await live('Bill',560,600);await wait(1150);await P.js(`$('msg').textContent='';if(plan.shapes.length!==14)throw Error('drawings: '+plan.shapes.length)`);await P.shot('session');
+await live('Bill',560,560);await live('Kurt',215,470);await live('Steven',215,330);await wait(900);await live('Bill',810,590,{ping:true});await live('Bill',560,600);await wait(1150);await P.js(`$('msg').textContent='';if(plan.shapes.length!==18)throw Error('drawings: '+plan.shapes.length)`);await P.shot('session');
 stop(0);
