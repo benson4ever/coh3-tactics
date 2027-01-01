@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='2.6.0';
+const VERSION='2.7.0';
 // The public version has no login. Plans live in this browser until they are brought into a session.
 const PUB=document.documentElement.classList.contains('public'),solo=()=>PUB&&!room&&!viewing;
 const $=id=>document.getElementById(id), MAPS=window.MAPS, MODES=['1v1','2v2','3v3','4v4'];
@@ -111,7 +111,7 @@ async function sync(first){if(solo()||drag||busy||viewing||leaving)return;let l;
 let inbox=[];
 function drain(){if(busy||wide||!inbox.length)return;const got=inbox;inbox=[];let fresh=false;
   for(const m of got){const p=all.find(p=>p.id===(m.gone||m.plan.id));if(m.gone){if(p){leave(p);fresh=true}continue}
-    const rev=p&&p.rev,turn=!!p?.turn;fresh||=!p;take(m.plan,p);if(p&&p===plan&&p.turn!==turn)say(`You now start at position ${SPOTS[+p.turn]}`);if(p&&p===plan&&m.plan.rev>rev&&m.plan.savedBy&&m.plan.savedBy!==me?.id)say('Updated by '+nameOf(m.plan.savedBy))}
+    const rev=p&&p.rev,turn=!!p?.turn;fresh||=!p;take(m.plan,p);if(p&&p===plan&&p.turn!==turn)say(`Start position is now ${SPOTS[+p.turn]}: blue and red changed places`);if(p&&p===plan&&m.plan.rev>rev&&m.plan.savedBy&&m.plan.savedBy!==me?.id)say('Updated by '+nameOf(m.plan.savedBy))}
   if(!map)return;if(!plan){drag=null;pickFirst()}
   // An untouched empty plan gives way to the first real one on this map, so everyone lands in the same plan.
   if(fresh&&plan.auto&&!plan.id&&!dirty(plan)&&!drag&&(room||mine(map).filter(p=>p.id).length===1)){const t=tabs(map)[0];if(t.id){plan=t;sel=[];say(`${nameOf(t.savedBy)} started "${t.name}"`)}}save();bar();if(fresh)list()}
@@ -201,34 +201,45 @@ function stepBar(){const box=$('steps'),a=stepsOf(plan),c=cur();box.hidden=!a.le
   box.querySelector('.tabs').scrollLeft=old}
 
 /* ---------- start position ----------
-   Position A is the start at the bottom of the map as it comes, B is the other one: then the map is turned (turn).
-   You are always blue and the enemy red. Everyone in the plan has the same position.
-   Drawings keep their place on the map: only the picture is turned half way round, and words and symbols stay upright. */
+   You are always blue. In position A you have the start at the bottom of the map as it comes, in B the other one (turn).
+   Only the colours of the starts change. Everyone in the plan has the same position. */
 const SPOTS=['A','B'];
-// The team at the bottom when the map is not turned. Where both start at the same height, the one on the left.
-function lower(m){const a=[0,1].map(t=>{const q=m.points.filter(p=>p.k==='starting_position'&&p.s%2===t);return q.length?['x','y'].map(k=>q.reduce((n,p)=>n+p[k],0)/q.length):null});if(!a[0]||!a[1])return{team:0,level:false};
-  const level=Math.abs(a[0][1]-a[1][1])<.2;return{team:+(level?a[1][0]<a[0][0]:a[1][1]>a[0][1]),level}}
-// turned is what is on the screen now. It waits while something is being drawn or moved.
-let turned=false,turnedMap=null;
-function face(){const want=!!plan?.turn;if(want===turned&&turnedMap===map||drag||pinch)return;const[W,Hh]=dims(map);
-  if(want!==turned&&turnedMap===map){const was=view,at=mouse&&onScreen(mouse),w=cv.clientWidth,h=cv.clientHeight;if(!fitted)view={s:was.s,x:w-W*was.s-was.x,y:h-Hh*was.s-was.y};turned=want;if(at)mouse=toMap(at)}
-  turned=want;turnedMap=map}
-const turnCanvas=c=>{if(turned){const[W,Hh]=dims(map);c.translate(W,Hh);c.scale(-1,-1)}};
-const upright=(c,x,y)=>{if(turned){c.translate(x,y);c.scale(-1,-1);c.translate(-x,-y)}};
-const onScreen=([x,y])=>{if(turned){const[W,Hh]=dims(map);x=W-x;y=Hh-y}return[x*view.s+view.x,y*view.s+view.y]};
+// The team at the bottom. Where both start at the same height, the one on the left.
+function lower(m){const a=[0,1].map(t=>{const q=m.points.filter(p=>p.k==='starting_position'&&p.s%2===t);return q.length?['x','y'].map(k=>q.reduce((n,p)=>n+p[k],0)/q.length):null});if(!a[0]||!a[1])return 0;
+  return+(Math.abs(a[0][1]-a[1][1])<.2?a[1][0]<a[0][0]:a[1][1]>a[0][1])}
 async function pickSpot(i){const p=plan,turn=i===1;if(ro()||drag||!!p.turn===turn)return;for(let n=0;busy&&n<100;n++)await new Promise(r=>setTimeout(r,50));if(!all.includes(p))return;
   if(p.id)await run(async()=>{const j=await api('PATCH',p.id,{turn});if(j)p.turn=!!j.plan.turn});else{p.turn=turn;save();ui()}}
-function sideBar(){const{level}=lower(map),now=+!!plan.turn,lock=ro();$('side').hidden=!!viewing;$('side').replaceChildren(el('span',{textContent:'Start position'}),...SPOTS.map((n,i)=>
-  el('button',{textContent:n,'aria-pressed':now===i,disabled:lock,title:(now===i?`You start here, in blue ${level?'on the left':'at the bottom'}`:`Start where red is now. The map turns, and you are blue ${level?'on the left':'at the bottom'}`)+(plan.id?'. The same for everyone in this plan':''),onclick:()=>pickSpot(i)})))}
+function sideBar(){const now=+!!plan.turn,lock=ro();$('side').hidden=!!viewing;$('side').replaceChildren(el('span',{textContent:'Start position'}),...SPOTS.map((n,i)=>
+  el('button',{textContent:n,'aria-pressed':now===i,disabled:lock,title:(now===i?'You start where blue is':'Blue and red change places')+(plan.id?'. The same for everyone in this plan':''),onclick:()=>pickSpot(i)})))}
+
+/* ---------- rotating the map ----------
+   Each person turns their own view, like zooming. It is remembered per map in this browser and changes nothing in the plan.
+   Words and symbols stay upright. spin is in degrees, clockwise. */
+let spin=0;const rad=()=>spin*Math.PI/180,middle=()=>dims(map).map(v=>v/2);
+const around=([x,y],[a,b],t)=>{if(!t)return[x,y];const c=Math.cos(t),s=Math.sin(t);x-=a;y-=b;return[a+x*c-y*s,b+x*s+y*c]};
+const spun=p=>around(p,middle(),rad()),unspun=p=>around(p,middle(),-rad());
+const turnCanvas=c=>{if(spin){const[a,b]=middle();c.translate(a,b);c.rotate(rad());c.translate(-a,-b)}};
+const upright=(c,x,y)=>{if(spin){c.translate(x,y);c.rotate(-rad());c.translate(-x,-y)}};
+const onScreen=p=>{const[x,y]=spun(p);return[x*view.s+view.x,y*view.s+view.y]};
+// How much room the turned map takes.
+const room2=()=>{const[W,Hh]=dims(map),c=Math.abs(Math.cos(rad())),s=Math.abs(Math.sin(rad()));return[W*c+Hh*s,W*s+Hh*c]};
+const straight=d=>{d=Math.round(d)%360;return d>180?d-360:d<=-180?d+360:d};
+function turnTo(d,c=[cv.clientWidth/2,cv.clientHeight/2]){d=straight(d);if(d===spin)return;const keepAt=toMap(c),m=mouse&&onScreen(mouse);spin=d;
+  if(fitted)fit();else{const q=onScreen(keepAt);view.x+=c[0]-q[0];view.y+=c[1]-q[1]}
+  if(m)mouse=toMap(m);(opt.spins||={})[map.id]=spin;if(!spin)delete opt.spins[map.id];showSpin();draw()}
+const turnStep=n=>{turnTo((n>0?Math.floor(spin/45)+1:Math.ceil(spin/45)-1)*45);save()};
+function showSpin(){$('spin').value=spin;$('spin0').textContent=spin+'°';$('spin0').disabled=!spin}
+$('spin').oninput=e=>{if(drag)return;turnTo(Math.abs(e.target.value)<4?0:+e.target.value)};$('spin').onchange=()=>{showSpin();save()};
+$('spinl').onclick=()=>turnStep(-1);$('spinr').onclick=()=>turnStep(1);$('spin0').onclick=()=>{turnTo(0);save()};
 
 /* ---------- drawing ---------- */
 // Text is sized by the same slider as line width. frame() is the box around it: left, top, width, height.
 const fontOf=s=>`700 ${12+s.w*4.5}px ${FONT}`;
 const ruler=document.createElement('canvas').getContext('2d');
-const small=s=>`700 ${9+s.w*1.6}px ${FONT}`,mineR=s=>(10+s.w*3)*.186,aim=s=>s.pts[1]||[s.pts[0][0],s.pts[0][1]+(turned?REACH:-REACH)];
+const small=s=>`700 ${9+s.w*1.6}px ${FONT}`,mineR=s=>(10+s.w*3)*.186,aim=s=>s.pts[1]||around([s.pts[0][0],s.pts[0][1]-REACH],s.pts[0],-rad());
 function frame(s){const[x,y]=s.pts[0];if(s.type==='icon'&&!isGun(s)){const d=mineR(s);return[x-d,y-d,d*2,d*2]}if(isGun(s)){ruler.font=small(s);const w=ruler.measureText(ICONS[s.ic]).width+6,h=(9+s.w*1.6)*1.2;return[x-w/2,y-h/2,w,h]}ruler.font=fontOf(s);const w=ruler.measureText(s.txt||' ').width+12,h=(12+s.w*4.5)*1.25;return[x-w/2,y-h/2,w,h]}
 function letters(c,s){const[x,y]=s.pts[0];c.save();upright(c,x,y);c.font=fontOf(s);c.textAlign='center';c.textBaseline='middle';c.lineJoin='round';c.lineWidth=4+s.w*.6;c.strokeStyle='rgba(0,0,0,.85)';c.strokeText(s.txt,x,y);c.fillStyle=s.c;c.fillText(s.txt,x,y);c.restore()}
-const box=s=>{const p=new Path2D();p.roundRect(...frame(s),4);return p};
+const box=s=>{const p=new Path2D(),q=new Path2D(),[x,y]=s.pts[0];q.roundRect(...frame(s),4);p.addPath(q,new DOMMatrix().translate(x,y).rotate(-spin).translate(-x,-y));return p};
 function cone(s){const[x,y]=s.pts[0],[u,v]=aim(s),t=Math.atan2(v-y,u-x),p=new Path2D();p.moveTo(x,y);p.arc(x,y,Math.hypot(u-x,v-y),t-Math.PI/8,t+Math.PI/8);p.closePath();return p}
 function emblem(c,s,bare){const[x,y]=s.pts[0];c.save();c.lineJoin='round';
   if(isGun(s)){const p=cone(s),w=1.2+s.w*.45,a=c.globalAlpha;c.globalAlpha=a*.14;c.fillStyle=s.c;c.fill(p);c.globalAlpha=a;c.lineWidth=w;c.strokeStyle=s.c;if(s.ic==='mg'){c.lineCap='round';c.setLineDash([.01,w*2.4])}c.stroke(p);c.setLineDash([]);
@@ -255,7 +266,7 @@ function shape(c,s){if(isText(s))return letters(c,s);if(s.type==='icon')return v
   if(s.style==='two'){c.strokeStyle=s.c2;c.lineDashOffset=d[0];c.stroke(p)}
   if(s.type==='arrow'){const[a,b]=s.pts,t=Math.atan2(b[1]-a[1],b[0]-a[0]),h=head(s);c.setLineDash([]);c.fillStyle=s.c;c.translate(...b);c.rotate(t);c.beginPath();c.moveTo(0,0);c.lineTo(-h,h*.5);c.lineTo(-h,-h*.5);c.fill()}
   c.restore()}
-function scene(c){const[W,H]=dims(map),us=lower(map).team^(turned?1:0);
+function scene(c){const[W,H]=dims(map),us=lower(map)^(plan.turn?1:0);
   c.fillStyle='#4a4038';c.fillRect(0,0,W,H);
   if(img&&img.complete&&img.naturalWidth){c.imageSmoothingQuality='high';if(map.rot){c.save();c.translate(0,H);c.rotate(-Math.PI/2);c.drawImage(img,0,0,H,W);c.restore()}else c.drawImage(img,0,0,W,H)}
   if(opt.sectors){c.save();c.lineWidth=2;c.strokeStyle='rgba(255,255,255,.75)';c.shadowColor='#000';c.shadowBlur=3;c.beginPath();for(const r of map.sectors){r.forEach(([x,y],i)=>i?c.lineTo(x*W,y*H):c.moveTo(x*W,y*H));c.closePath()}c.stroke();c.restore()}
@@ -270,12 +281,12 @@ function scene(c){const[W,H]=dims(map),us=lower(map).team^(turned?1:0);
 const shown=()=>peek?peek.shapes:plan.shapes; // An older version while it is being looked at.
 const handles=s=>s.type==='circle'?[[s.pts[0][0]+s.r,s.pts[0][1]]]:isGun(s)?[aim(s)]:s.type==='free'||isMark(s)?[]:s.pts;
 let raf=0;function draw(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;paint()})}
-function paint(){if(!map)return;face();paintLive();const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+function paint(){if(!map)return;paintLive();const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
   if(cv.width!==Math.round(w*r)||cv.height!==Math.round(h*r)){cv.width=Math.round(w*r);cv.height=Math.round(h*r)}
-  ctx.setTransform(r,0,0,r,0,0);ctx.clearRect(0,0,w,h);ctx.translate(view.x,view.y);ctx.scale(view.s,view.s);turnCanvas(ctx);scene(ctx);
-  const k=1/view.s;if(drag&&drag.box){const[a,b]=[drag.box,drag.to];ctx.save();ctx.lineWidth=1.5*k;ctx.setLineDash([6*k,4*k]);ctx.strokeStyle='#fff';ctx.fillStyle='rgba(116,192,252,.15)';ctx.beginPath();ctx.rect(a[0],a[1],b[0]-a[0],b[1]-a[1]);ctx.fill();ctx.stroke();ctx.restore()}
-  if(sel.length){ctx.save();ctx.globalAlpha=sel.length>1?.55:.35;ctx.strokeStyle='#fff';for(const s of sel){ctx.lineWidth=isMark(s)?3*k:s.w+6*k;ctx.stroke(path(s))}ctx.globalAlpha=1;for(const p of sel.length===1&&own(sel[0])?handles(sel[0]):[]){ctx.beginPath();ctx.arc(p[0],p[1],6*k,0,7);ctx.fillStyle='#fff';ctx.fill();ctx.lineWidth=2*k;ctx.strokeStyle='#1971c2';ctx.stroke()}ctx.restore()}}
-function fit(){const[W,H]=dims(map),w=cv.clientWidth,h=cv.clientHeight,s=Math.max(.05,Math.min((w-24)/W,(h-24)/H));view={s,x:(w-W*s)/2,y:(h-H*s)/2};fitted=true;draw()}
+  ctx.setTransform(r,0,0,r,0,0);ctx.clearRect(0,0,w,h);ctx.translate(view.x,view.y);ctx.scale(view.s,view.s);ctx.save();turnCanvas(ctx);scene(ctx);ctx.restore();
+  const k=1/view.s;if(drag&&drag.box){const[a,b]=[drag.box,drag.to].map(spun);ctx.save();ctx.lineWidth=1.5*k;ctx.setLineDash([6*k,4*k]);ctx.strokeStyle='#fff';ctx.fillStyle='rgba(116,192,252,.15)';ctx.beginPath();ctx.rect(a[0],a[1],b[0]-a[0],b[1]-a[1]);ctx.fill();ctx.stroke();ctx.restore()}
+  if(sel.length){ctx.save();turnCanvas(ctx);ctx.globalAlpha=sel.length>1?.55:.35;ctx.strokeStyle='#fff';for(const s of sel){ctx.lineWidth=isMark(s)?3*k:s.w+6*k;ctx.stroke(path(s))}ctx.globalAlpha=1;for(const p of sel.length===1&&own(sel[0])?handles(sel[0]):[]){ctx.beginPath();ctx.arc(p[0],p[1],6*k,0,7);ctx.fillStyle='#fff';ctx.fill();ctx.lineWidth=2*k;ctx.strokeStyle='#1971c2';ctx.stroke()}ctx.restore()}}
+function fit(){const[W,H]=dims(map),[bw,bh]=room2(),w=cv.clientWidth,h=cv.clientHeight,s=Math.max(.05,Math.min((w-24)/bw,(h-24)/bh));view={s,x:(w-W*s)/2,y:(h-H*s)/2};fitted=true;draw()}
 function zoom(f,x=cv.clientWidth/2,y=cv.clientHeight/2){fitted=false;const s=Math.min(8,Math.max(.15,view.s*f));f=s/view.s;view={s,x:x-(x-view.x)*f,y:y-(y-view.y)*f};draw()}
 
 /* ---------- history ---------- */
@@ -295,7 +306,7 @@ const CLIP='coh3-tactics-clip';let pasted={};
 function copySel(){try{sessionStorage.setItem(CLIP,JSON.stringify(sel.map(({id,by,st,...s})=>s)))}catch{return say('Too much to copy at once')}pasted={};say(sel.length===1?'Copied':sel.length+' drawings copied')}
 function paste(){if(ro()||drag)return;let a;try{a=JSON.parse(sessionStorage.getItem(CLIP))||[]}catch{a=[]}if(!a.length)return say('Nothing copied yet. Mark a drawing first');if(plan.shapes.length+a.length>500)return say('A plan can have 500 drawings');
   // The middle of the drawings goes to the mouse. Pasting again in the same spot moves on a little.
-  const e=a.flatMap(reach),mid=i=>(Math.min(...e.map(p=>p[i]))+Math.max(...e.map(p=>p[i])))/2,to=mouse||[mid(0)+25,mid(1)+25],key=String(to);pasted=pasted.key===key&&pasted.plan===plan?{...pasted,n:pasted.n+1}:{key,plan,n:0};
+  const e=a.flatMap(s=>reach(s)),mid=i=>(Math.min(...e.map(p=>p[i]))+Math.max(...e.map(p=>p[i])))/2,to=mouse||[mid(0)+25,mid(1)+25],key=String(to);pasted=pasted.key===key&&pasted.plan===plan?{...pasted,n:pasted.n+1}:{key,plan,n:0};
   const d=[0,1].map(i=>to[i]-mid(i)+pasted.n*25),got=a.map(s=>({...s,id:uid(),...(me?{by:me.id}:{}),...(cur()?{st:cur()}:{}),pts:s.pts.map(p=>p.map((v,i)=>Math.round((v+d[i])*10)/10))}));
   showMe();opt.tool='select';edit(()=>{plan.shapes.push(...got);sel=got})}
 
@@ -306,18 +317,22 @@ const words=(title,value)=>ask({title,text:'Text',value,ok:'OK',max:60}).then(t=
 async function write(s){const p=plan,t=await words('Text on the map','');if(t&&p===plan){s.txt=t;place(s)}}
 async function retype(f){const p=plan,t=await words('Change the text',f.txt),s=p===plan&&p.shapes.find(s=>s.id===f.id);if(t&&s&&own(s))edit(()=>{s.txt=t;sel=[]})}
 const pos=e=>{const b=cv.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
-const toMap=([x,y])=>{x=(x-view.x)/view.s;y=(y-view.y)/view.s;if(!turned)return[x,y];const[W,Hh]=dims(map);return[W-x,Hh-y]};
+const toMap=([x,y])=>unspun([(x-view.x)/view.s,(y-view.y)/view.s]);
+// The direction from the middle of the screen, in degrees.
+const facing=([x,y])=>Math.atan2(y-cv.clientHeight/2,x-cv.clientWidth/2)*180/Math.PI;
+const slant=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI;
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 // Your own drawings are picked before someone else's in the same spot.
 function hit(p){ctx.save();ctx.setTransform(1,0,0,1,0,0);let f=null;const a=[...plan.shapes.filter(s=>!own(s)),...plan.shapes.filter(own)];for(let i=a.length-1;i>=0&&!f;i--){const s=a[i];if(!visible(s)||!active(s))continue;ctx.lineWidth=(isMark(s)?0:s.w)+14/view.s;const o=path(s);if(ctx.isPointInStroke(o,...p)||isMark(s)&&ctx.isPointInPath(box(s),...p))f=s}ctx.restore();return f}
 // The toolbar shows the look of the drawing you picked.
 const adopt=s=>{Object.assign(opt,{color:s.c,width:s.w});if(s.type==='icon')opt.icon=s.ic;if(!isMark(s)){opt.style=s.style;if(s.c2)opt.color2=s.c2}};
-function reach(s){if(isMark(s)){const[x,y,w,h]=frame(s);return[[x,y],[x+w,y+h],...(isGun(s)?[aim(s)]:[])]}const d=s.type==='circle'?s.r:0;return s.pts.flatMap(p=>[[p[0]-d,p[1]-d],[p[0]+d,p[1]+d]])}
-const inside=(s,a,b)=>reach(s).every(p=>[0,1].every(i=>p[i]>=Math.min(a[i],b[i])&&p[i]<=Math.max(a[i],b[i])));
+function reach(s,at=p=>p){if(isMark(s)){const[x,y,w,h]=frame(s),o=s.pts[0],q=at(o),dx=q[0]-o[0],dy=q[1]-o[1];return[[x+dx,y+dy],[x+w+dx,y+h+dy],...(isGun(s)?[at(aim(s))]:[])]}const d=s.type==='circle'?s.r:0;return s.pts.map(at).flatMap(p=>[[p[0]-d,p[1]-d],[p[0]+d,p[1]+d]])}
+const inside=(s,a,b)=>([a,b]=[spun(a),spun(b)],reach(s,spun)).every(p=>[0,1].every(i=>p[i]>=Math.min(a[i],b[i])&&p[i]<=Math.max(a[i],b[i])));
 const cancelDrag=()=>{if(drag&&drag.m){plan.shapes=JSON.parse(drag.before);sel=[]}drag=null};
 cv.onpointerdown=e=>{const q=pos(e),p=toMap(q);cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,q);
-  if(ptrs.size===2){cancelDrag();const[a,b]=[...ptrs.values()];pinch={d:dist(a,b),m:[(a[0]+b[0])/2,(a[1]+b[1])/2]};return draw()}
+  if(ptrs.size===2){cancelDrag();const[a,b]=[...ptrs.values()];pinch={d:dist(a,b),m:[(a[0]+b[0])/2,(a[1]+b[1])/2],t:slant(a,b)};return draw()}
   if(ptrs.size>2)return;
+  if(e.altKey&&!e.button){e.preventDefault();drag={spin:facing(q),from:spin};return}
   if(opt.tool==='ping'&&!e.button&&!space)return ping(p);
   if(e.button===1||space||opt.tool==='pan'||(peek||viewing)&&!e.button){e.preventDefault();drag={pan:q,v:{...view}};return}
   if(e.button)return;
@@ -338,8 +353,10 @@ cv.onpointerdown=e=>{const q=pos(e),p=toMap(q);cv.setPointerCapture(e.pointerId)
   if(opt.tool==='icon'){drag={p,q,neu:{type:'icon',ic:opt.icon,c:opt.color,c2:opt.color2,w:opt.width,style:'solid',pts:[p],r:0}};return draw()}
   drag={p,q,neu:{type:ring?'circle':opt.tool,c:opt.color,c2:opt.color2,w:opt.width,style:ring&&opt.style==='solid'?'dash':opt.style,pts:opt.tool==='line'||opt.tool==='arrow'?[p,p]:[p],r:ring?38:0}};draw()};
 cv.onpointermove=e=>{const q=pos(e);if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,q);
-  if(pinch&&ptrs.size===2){const[a,b]=[...ptrs.values()],d=dist(a,b),m=[(a[0]+b[0])/2,(a[1]+b[1])/2];view.x+=m[0]-pinch.m[0];view.y+=m[1]-pinch.m[1];zoom(d/(pinch.d||1),...m);pinch={d,m};return}
-  if(!drag)return;const p=toMap(q);
+  if(pinch&&ptrs.size===2){const[a,b]=[...ptrs.values()],d=dist(a,b),m=[(a[0]+b[0])/2,(a[1]+b[1])/2];view.x+=m[0]-pinch.m[0];view.y+=m[1]-pinch.m[1];zoom(d/(pinch.d||1),...m);
+    // Two fingers also turn the map, once they have clearly been twisted.
+    let{t,from}=pinch;if(from===undefined&&Math.abs(straight(slant(a,b)-t))>12){t=slant(a,b);from=spin}if(from!==undefined)turnTo(from+slant(a,b)-t,m);pinch={d,m,t,from};return}
+  if(!drag)return;if('spin'in drag)return turnTo(drag.from+facing(q)-drag.spin);const p=toMap(q);
   if(drag.pan){fitted=false;view={...drag.v,x:drag.v.x+q[0]-drag.pan[0],y:drag.v.y+q[1]-drag.pan[1]}}
   else if(drag.neu){const s=drag.neu;
     if(isGun(s)){if(dist(q,drag.q)>5)s.pts=[s.pts[0],aimed(s.pts[0],e.shiftKey?snap45(s.pts[0],p):p)]}
@@ -354,9 +371,9 @@ cv.onpointermove=e=>{const q=pos(e);if(ptrs.has(e.pointerId))ptrs.set(e.pointerI
   draw()};
 // A cone never gets so short that it hides under its name.
 const aimed=(a,b)=>{const l=dist(a,b);return l>=40?b:l?[a[0]+(b[0]-a[0])/l*40,a[1]+(b[1]-a[1])/l*40]:[a[0],a[1]-40]};
-const snap45=(a,b)=>{const t=Math.round(Math.atan2(b[1]-a[1],b[0]-a[0])/(Math.PI/4))*Math.PI/4,l=dist(a,b);return[a[0]+Math.cos(t)*l,a[1]+Math.sin(t)*l]};
-cv.onpointerup=e=>{ptrs.delete(e.pointerId);if(pinch){if(!ptrs.size)pinch=null;return draw()}
-  const d=drag;drag=null;if(!d||d.pan)return draw();
+const snap45=(a,b)=>{const t=Math.round((Math.atan2(b[1]-a[1],b[0]-a[0])+rad())/(Math.PI/4))*Math.PI/4-rad(),l=dist(a,b);return[a[0]+Math.cos(t)*l,a[1]+Math.sin(t)*l]};
+cv.onpointerup=e=>{ptrs.delete(e.pointerId);if(pinch){if(!ptrs.size){pinch=null;save()}return draw()}
+  const d=drag;drag=null;if(d&&'spin'in d)save();if(!d||d.pan||'spin'in d)return draw();
   if(d.neu){const s=d.neu;if(s.type==='text'){write(s);return draw()}if(isGun(s))s.pts=[s.pts[0],aim(s)];else if(s.type==='icon');else if(s.type==='circle'){if(!s.r)s.r=112}else if(s.type==='free'?s.pts.length<2:dist(...s.pts)<6)return draw();
     place(s)}
   else if(d.box){if(sel.length===1)adopt(sel[0]);ui()}
@@ -372,9 +389,10 @@ addEventListener('keydown',e=>{if(document.querySelector('dialog')||e.target.mat
   else if((k==='arrowleft'||k==='arrowright')&&!e.altKey){if(!e.target.matches('input')&&stepsOf(plan).length){e.preventDefault();nudge(k==='arrowleft'?-1:1)}}
   else if(k==='delete'||k==='backspace')remove();
   else if(k==='escape'){cancelDrag();sel=[];if(vers)closeVersions();ui()}
+  else if((k==='q'||k==='e')&&!e.altKey){if(!drag)turnStep(k==='q'?-1:1)}
   else if(k==='p'&&!e.altKey&&mouse){if(!e.repeat)ping(mouse)}
   else if(!e.altKey){const n=/^(?:Digit|Numpad)([0-9])$/.exec(e.code),t=n?TOOLS[(+n[1]+9)%10]:TOOLS.find(t=>t[2].toLowerCase()===k);if(t&&!drag)setTool(t[0])}});
-addEventListener('keyup',e=>{if(e.key===' ')space=false});addEventListener('blur',()=>space=false);
+addEventListener('keyup',e=>{if(e.key===' ')space=false;if(e.key==='Alt')e.preventDefault()});addEventListener('blur',()=>space=false);
 
 /* ---------- live pointers and pings ----------
    Positions go to the others looking at the same saved plan. Nothing is stored. Everyone has the same colour on every screen. */
@@ -483,7 +501,7 @@ function list(){const q=$('search').value.trim().toLowerCase();
   if(!ms.length)$('list').textContent='No maps match.'}
 // The cheat sheet at the bottom of the side panel. Words are keys; + and "or" are joined as text.
 const CTRL=/Mac|iP/.test(navigator.platform)?'⌘':'Ctrl';
-const KEYS=[...TOOLS.map(([id,n,k],i)=>id==='ping'?[`${i+1}`,'Ping tool']:[`${digit(i)} or ${k}`,n]),['P','Ping where the mouse is'],['Space + Drag','Move around the map'],['Scroll','Zoom in and out'],['Drag','Mark all in a box (Select)'],['Shift + Click','Mark one more (Select)'],[CTRL+' + A','Mark all of yours'],['Shift + Drag','Straight line or arrow'],
+const KEYS=[...TOOLS.map(([id,n,k],i)=>id==='ping'?[`${i+1}`,'Ping tool']:[`${digit(i)} or ${k}`,n]),['P','Ping where the mouse is'],['Space + Drag','Move around the map'],['Scroll','Zoom in and out'],['Q or E','Turn the map 45°'],['Alt + Drag','Turn the map freely'],['Drag','Mark all in a box (Select)'],['Shift + Click','Mark one more (Select)'],[CTRL+' + A','Mark all of yours'],['Shift + Drag','Straight line or arrow'],
   ['← or →','Previous or next step'],['Delete','Delete what is marked'],['Esc','Unmark or cancel'],[CTRL+' + C','Copy what is marked'],[CTRL+' + V','Paste where the mouse is'],[CTRL+' + Z','Undo'],[CTRL+' + Y','Redo'],[CTRL+' + S','Save new plan'],['Double-click','Change a text, or rename a plan tab']];
 const tidy=v=>String(Math.round(v*10)/10);
 function info(){const m=map,cnt=k=>m.points.filter(p=>p.k===k).length,inc={fuel:m.income.fuel,munitions:m.income.munition,strategic:m.income.manpower},out=[];
@@ -498,7 +516,7 @@ function info(){const m=map,cnt=k=>m.points.filter(p=>p.k===k).length,inc={fuel:
   out.push(el('p',{style:'margin-top:20px',textContent:'Version '+VERSION}),el('p',{},'Map data from ',el('a',{href:`https://coh3stats.com/explorer/maps/${m.id}`,target:'_blank',rel:'noopener',textContent:'COH3 Stats'}),'. Fan project, not affiliated with Relic Entertainment.'));
   if(PUB)out.push(el('p',{},...(viewing?[el('a',{href:'/',textContent:'Draw your own plans'}),' · ']:[]),el('a',{href:'/about.html',target:'_blank',textContent:'About and privacy'})));
   $('info').replaceChildren(...out)}
-function open(m){map=m;opt.mode=m.mode;sel=[];drag=null;pickFirst();
+function open(m){map=m;spin=straight(+opt.spins?.[m.id]||0);showSpin();opt.mode=m.mode;sel=[];drag=null;pickFirst();
   const i=new Image();i.onload=()=>{if(map===m)draw()};i.onerror=()=>say('The map picture could not be loaded');i.src=`maps/${m.id}.webp`;img=i;
   document.title=`${m.name} – COH3 Tactics`;save();info();ui();list();fit()}
 
@@ -519,10 +537,10 @@ async function openFile(f){let d,m,a,st;try{if(f.size>3e6)throw 0;d=JSON.parse(a
 
 /* ---------- export and sharing ---------- */
 async function picture(){await Promise.all([img,...Object.values(icons)].map(i=>i.decode().catch(()=>{})));
-  const[W,H]=dims(map),k=1.6,bar=84,c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k)+bar;const x=c.getContext('2d');
+  const[W,H]=dims(map),[bw,bh]=room2(),k=1.6,bar=84,c=document.createElement('canvas');c.width=Math.round(bw*k);c.height=Math.round(bh*k)+bar;const x=c.getContext('2d');
   x.fillStyle='#1e1e1e';x.fillRect(0,0,c.width,bar);x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.font='700 38px "Segoe UI",Arial,sans-serif';
   x.fillText(`(${map.mode[0]*2}) ${map.name.toUpperCase()}${/^Plan \d+$/.test(plan.name)?'':' – '+plan.name}${cur()?' – '+stepName(plan,cur()):''}`,c.width/2,bar/2,c.width-40);
-  x.translate(0,bar);x.scale(k,k);turnCanvas(x);scene(x);return new Promise((r,j)=>c.toBlob(b=>b?r(b):j(Error('export')),'image/png'))}
+  x.translate(0,bar);x.scale(k,k);x.translate((bw-W)/2,(bh-H)/2);turnCanvas(x);scene(x);return new Promise((r,j)=>c.toBlob(b=>b?r(b):j(Error('export')),'image/png'))}
 function download(b,ext='png'){const u=URL.createObjectURL(b),a=el('a',{href:u,download:`${map.name} - ${plan.name}${ext==='png'&&cur()?' - '+stepName(plan,cur()):''}.${ext}`.replace(/[\\/:*?"<>|]/g,'_')});a.click();setTimeout(()=>URL.revokeObjectURL(u),9e3)}
 $('png').onclick=async()=>{download(await picture());say('PNG saved to your downloads')};
 $('copy').onclick=async()=>{try{await navigator.clipboard.write([new ClipboardItem({'image/png':picture()})]);say('Image copied. Paste it in Discord with Ctrl+V')}catch{download(await picture());say('Copying is blocked here, so the PNG was downloaded')}};

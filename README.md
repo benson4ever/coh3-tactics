@@ -24,9 +24,9 @@ Try the public version: https://tactics.kama-textiles.com (a small trial, so ple
 
 <img src="docs/screenshots/join.jpg" width="420" alt="Steven picks a name to join"> <img src="docs/screenshots/view-only-phone.jpg" width="260" alt="A view-only plan on a phone">
 
-**Choose your start.** Pick position A or B and the map turns for everyone in the plan. You are always blue, at the bottom.
+**Choose your start and turn the map.** Pick position A or B: you are always blue, and the enemy is red. Each person can turn their own view, freely or in steps of 45°.
 
-![A plan from start position B](docs/screenshots/side.jpg)
+![A plan from start position B, with the map turned 45 degrees](docs/screenshots/side.jpg)
 
 Also: text, arrows, circles and freehand in the game's player colours, MG and AT cones, mines, map points with income, copy and paste, copying a plan as a picture for Discord, and saving plans as files.
 

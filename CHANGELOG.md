@@ -6,6 +6,12 @@ Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 - MINOR (1.1.0): a new feature, everything existing still works
 - MAJOR (2.0.0): a big change, such as the public version
 
+## [2.7.0] - 2027-01-01
+
+- Start position A or B no longer turns the map. Blue and red change places, and the map keeps its standard view
+- Turn the map yourself: in steps of 45° with the buttons or Q and E, or freely with the slider, Alt and drag, or two fingers on a phone. It is your own view, remembered per map, and changes nothing in the plan
+- Words, numbers and symbols stay upright, and pictures show the map the way you turned it
+
 ## [2.6.0] - 2027-01-01
 
 - Choose start position A or B instead of a colour. You are always blue, at the bottom or on the left, and the enemy is red

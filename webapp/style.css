@@ -160,3 +160,9 @@ dialog input[type=checkbox]{width:auto}
 #side span{padding:0 10px;color:var(--dim);font-size:13px}
 #side button{min-width:38px;font-weight:700}
 @media(max-width:760px){#side span{display:none}}
+#rotate{position:absolute;right:166px;bottom:12px;display:flex;align-items:center;gap:4px}
+#rotate .btn{padding:7px 10px}
+#rotate input{width:110px}
+#rotate #spin0{min-width:52px;padding:7px 4px}
+#rotate .btn:disabled{opacity:1;color:#777}
+@media(max-width:760px){#rotate{right:12px;bottom:54px}#rotate input{display:none}}
